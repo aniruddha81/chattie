@@ -133,39 +133,83 @@ input[type="text"]:focus {
 
 .btn {
   padding: 10px 12px;
-  border: none;
+  border: 1px solid transparent;
   border-radius: 4px;
-  background: #e94560;
-  color: #fff;
   cursor: pointer;
   font-size: 0.85rem;
+  font-weight: 600;
   white-space: nowrap;
   min-height: 44px;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
-.btn:hover {
+/* Create Room — solid coral, main constructive action */
+.btn-primary {
+  background: #e94560;
+  color: #fff;
+}
+
+.btn-primary:hover {
   background: #c73652;
 }
 
-.btn-small {
-  padding: 8px 12px;
-  font-size: 0.75rem;
-  border: none;
-  border-radius: 4px;
-  background: #0f3460;
-  color: #eee;
-  cursor: pointer;
-  min-height: 36px;
+/* Join — outlined, secondary / enter existing */
+.btn-secondary {
+  background: transparent;
+  border-color: #3d7ea6;
+  color: #7ec8e3;
 }
 
-.btn-small:hover {
-  background: #1a5276;
+.btn-secondary:hover {
+  background: #0f3460;
+  border-color: #7ec8e3;
+  color: #fff;
+}
+
+/* Start DM — teal filled, distinct from rooms */
+.btn-accent {
+  background: #1abc9c;
+  color: #0d1b2a;
+}
+
+.btn-accent:hover {
+  background: #16a085;
+  color: #fff;
+}
+
+/* Send — amber CTA in the composer */
+.btn-send {
+  background: #f0a500;
+  color: #1a1a2e;
+  min-width: 72px;
+}
+
+.btn-send:hover {
+  background: #d49200;
+  color: #fff;
+}
+
+/* Rename / quiet sidebar actions */
+.btn-ghost {
+  padding: 8px 12px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  min-height: 36px;
+  background: transparent;
+  border-color: #0f3460;
+  color: #aaa;
+}
+
+.btn-ghost:hover {
+  background: #0f3460;
+  color: #eee;
+  border-color: #1a5276;
 }
 
 .btn-icon {
   display: none;
   padding: 8px 12px;
-  border: none;
+  border: 1px solid #0f3460;
   border-radius: 4px;
   background: #0f3460;
   color: #eee;
@@ -177,14 +221,20 @@ input[type="text"]:focus {
   flex-shrink: 0;
 }
 
+.btn-icon:hover {
+  background: #1a5276;
+  border-color: #1a5276;
+}
+
 .btn-danger {
   padding: 8px 10px;
-  border: none;
+  border: 1px solid transparent;
   border-radius: 4px;
   background: #c0392b;
   color: #fff;
   cursor: pointer;
   font-size: 0.8rem;
+  font-weight: 600;
   min-height: 36px;
   flex-shrink: 0;
 }
