@@ -1,0 +1,25 @@
+[Unit]
+Description=Chattie Pi Chat Server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pi
+Group=pi
+WorkingDirectory=/home/pi/chattie
+ExecStart=/home/pi/chattie/chattie -addr :8080 -db /home/pi/chattie/data/chat.db -web /home/pi/chattie/web
+Restart=always
+RestartSec=3
+# Soft limits suitable for Pi 3B (1GB RAM)
+LimitNOFILE=4096
+# Ensure clean stop so SQLite WAL is checkpointed
+TimeoutStopSec=15
+KillSignal=SIGTERM
+
+# Harden a bit (still LAN-friendly)
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
