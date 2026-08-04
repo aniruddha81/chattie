@@ -17,7 +17,7 @@ Open a browser, get a short user ID, and chat in the lobby, group rooms, or DMs.
 
 | Layer    | Tech                                      |
 |----------|-------------------------------------------|
-| Backend  | Go 1.22+, Gorilla WebSocket               |
+| Backend  | Go 1.22+, coder/websocket                 |
 | Storage  | SQLite (`modernc.org/sqlite`, pure Go)    |
 | Frontend | Vanilla HTML / CSS / JS                   |
 
@@ -51,11 +51,12 @@ Then open [http://localhost:8080](http://localhost:8080).
 
 ### Flags
 
-| Flag   | Default   | Description                |
-|--------|-----------|----------------------------|
-| `-addr`| `:8080`   | Listen address             |
-| `-db`  | `chat.db` | SQLite database path       |
-| `-web` | `web`     | Static files directory     |
+| Flag              | Default   | Description                                                              |
+|-------------------|-----------|---------------------------------------------------------------------------|
+| `-addr`           | `:8080`   | Listen address                                                           |
+| `-db`             | `chat.db` | SQLite database path                                                     |
+| `-web`            | `web`     | Static files directory                                                   |
+| `-allowed-origin` | `*`       | Comma-separated origins allowed for CORS/WebSocket; lock down if exposing beyond the LAN |
 
 Example:
 

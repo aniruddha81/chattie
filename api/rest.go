@@ -2,9 +2,9 @@ package api
 
 import (
 	"encoding/json"
+	"log"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"chattie/db"
@@ -50,6 +50,8 @@ func (r *REST) handleRegister(w http.ResponseWriter, req *http.Request) {
 
 	now := time.Now().Unix()
 
+	name, hasName := db.SanitizeName(body.DisplayName)
+
 	if body.UserID != "" {
 		user, err := r.store.GetUser(body.UserID)
 		if err != nil {
@@ -57,9 +59,12 @@ func (r *REST) handleRegister(w http.ResponseWriter, req *http.Request) {
 			return
 		}
 		if user != nil {
-			if body.DisplayName != "" && body.DisplayName != user.DisplayName {
-				r.store.UpdateDisplayName(user.ID, body.DisplayName)
-				user.DisplayName = body.DisplayName
+			if hasName && name != user.DisplayName {
+				if err := r.store.UpdateDisplayName(user.ID, name); err != nil {
+					log.Printf("update display name: %v", err)
+				} else {
+					user.DisplayName = name
+				}
 			}
 			r.ensureLobbyMember(user.ID, now)
 			writeJSON(w, http.StatusOK, user)
@@ -76,8 +81,8 @@ func (r *REST) handleRegister(w http.ResponseWriter, req *http.Request) {
 		id = db.GenerateUserID()
 	}
 
-	displayName := body.DisplayName
-	if displayName == "" {
+	displayName := name
+	if !hasName {
 		displayName = "Guest-" + id
 	}
 
@@ -92,7 +97,9 @@ func (r *REST) handleRegister(w http.ResponseWriter, req *http.Request) {
 }
 
 func (r *REST) ensureLobbyMember(userID string, joinedAt int64) {
-	r.store.AddMember("lobby", userID, joinedAt)
+	if err := r.store.AddMember("lobby", userID, joinedAt); err != nil {
+		log.Printf("ensure lobby member %s: %v", userID, err)
+	}
 }
 
 func (r *REST) handleMessages(w http.ResponseWriter, req *http.Request) {
@@ -216,8 +223,8 @@ func (r *REST) handleUpdateProfile(w http.ResponseWriter, req *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid body")
 		return
 	}
-	body.DisplayName = strings.TrimSpace(body.DisplayName)
-	if body.UserID == "" || body.DisplayName == "" {
+	name, ok := db.SanitizeName(body.DisplayName)
+	if body.UserID == "" || !ok {
 		writeError(w, http.StatusBadRequest, "user_id and display_name required")
 		return
 	}
@@ -226,11 +233,11 @@ func (r *REST) handleUpdateProfile(w http.ResponseWriter, req *http.Request) {
 		writeError(w, http.StatusNotFound, "user not found")
 		return
 	}
-	if err := r.store.UpdateDisplayName(body.UserID, body.DisplayName); err != nil {
+	if err := r.store.UpdateDisplayName(body.UserID, name); err != nil {
 		writeError(w, http.StatusInternalServerError, "update failed")
 		return
 	}
-	user.DisplayName = body.DisplayName
+	user.DisplayName = name
 	writeJSON(w, http.StatusOK, user)
 }
 

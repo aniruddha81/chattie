@@ -157,7 +157,7 @@ pi-chat-server/
 
 ### 5.2 Key packages (no framework needed)
 - `net/http` — REST + serving static files
-- `github.com/gorilla/websocket` (or `nhooyr.io/websocket`, slightly more modern/lighter) — WS handling
+- `github.com/coder/websocket` (modern, minimal, context-based API) — WS handling
 - `github.com/mattn/go-sqlite3` (cgo-based, most mature) or `modernc.org/sqlite` (pure Go, no cgo — **recommended for the Pi** since it avoids cross-compilation cgo headaches when building on your dev machine and deploying to ARM)
 - Standard library only otherwise — no Gin/Echo/Fiber, no ORM (raw `database/sql` + hand-written queries, consistent with the "no framework" philosophy you want on the frontend too)
 
@@ -170,7 +170,7 @@ pi-chat-server/
   - A single goroutine running the hub's event loop, `select`-ing on those channels — this avoids needing mutexes on the room membership maps, since only one goroutine ever touches them.
 - Broadcasting: hub receives a message on `broadcast`, looks up `rooms[room_id]`, pushes to each client's outbound channel (non-blocking send with a `default: drop or disconnect slow client` to avoid one slow client stalling the whole hub).
 
-This hub pattern is the standard idiomatic Go chat server architecture (it's literally the pattern in the Gorilla WebSocket chat example) and it maps directly onto worker-pool/fan-out patterns you'll reuse in your distributed scheduler project — same channel-based coordination, smaller scale.
+This hub pattern is the standard idiomatic Go chat server architecture (the same pattern popularized by the classic Gorilla WebSocket chat example, adapted here to coder/websocket's context-based API) and it maps directly onto worker-pool/fan-out patterns you'll reuse in your distributed scheduler project — same channel-based coordination, smaller scale.
 
 ### 5.4 WebSocket message protocol (JSON over WS)
 Keep it a single envelope type so client/server parsing stays simple:

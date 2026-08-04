@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
@@ -18,7 +19,19 @@ import (
 const (
 	idChars       = "0123456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 	MaxContentLen = 2000
+	MaxNameLen    = 40
+
+	// queryTimeout bounds every DB call. The connection pool is a single
+	// connection (see db.go), so one stuck query would otherwise stall the
+	// entire server; this guarantees callers get an error back instead of
+	// hanging forever on a wedged disk/lock.
+	queryTimeout = 8 * time.Second
 )
+
+// ctx returns a bounded context for a single DB call.
+func (d *Store) ctx() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), queryTimeout)
+}
 
 func generateID(n int) string {
 	b := make([]byte, n)
@@ -47,6 +60,20 @@ func SanitizeContent(content string) (string, bool) {
 	return content, true
 }
 
+// SanitizeName trims and bounds a display name or room name so a single
+// pathological input can't bloat storage or in-memory hub state.
+func SanitizeName(name string) (string, bool) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", false
+	}
+	if utf8.RuneCountInString(name) > MaxNameLen {
+		runes := []rune(name)
+		name = string(runes[:MaxNameLen])
+	}
+	return name, true
+}
+
 func GenerateUserID() string {
 	return generateID(6)
 }
@@ -63,7 +90,9 @@ func DMRoomID(userA, userB string) string {
 }
 
 func (d *Store) CreateUser(id, displayName string, createdAt int64) (*model.User, error) {
-	_, err := d.conn.Exec(
+	ctx, cancel := d.ctx()
+	defer cancel()
+	_, err := d.conn.ExecContext(ctx,
 		`INSERT INTO users (id, display_name, created_at) VALUES (?, ?, ?)`,
 		id, displayName, createdAt,
 	)
@@ -74,8 +103,10 @@ func (d *Store) CreateUser(id, displayName string, createdAt int64) (*model.User
 }
 
 func (d *Store) GetUser(id string) (*model.User, error) {
+	ctx, cancel := d.ctx()
+	defer cancel()
 	var u model.User
-	err := d.conn.QueryRow(
+	err := d.conn.QueryRowContext(ctx,
 		`SELECT id, display_name, created_at FROM users WHERE id = ?`, id,
 	).Scan(&u.ID, &u.DisplayName, &u.CreatedAt)
 	if err == sql.ErrNoRows {
@@ -88,19 +119,24 @@ func (d *Store) GetUser(id string) (*model.User, error) {
 }
 
 func (d *Store) UpdateDisplayName(id, name string) error {
-	_, err := d.conn.Exec(`UPDATE users SET display_name = ? WHERE id = ?`, name, id)
+	ctx, cancel := d.ctx()
+	defer cancel()
+	_, err := d.conn.ExecContext(ctx, `UPDATE users SET display_name = ? WHERE id = ?`, name, id)
 	return err
 }
 
 func (d *Store) EnsureLobby() error {
-	var count int
-	if err := d.conn.QueryRow(`SELECT COUNT(*) FROM rooms WHERE id = 'lobby'`).Scan(&count); err != nil {
-		return err
-	}
-	if count > 0 {
+	ctx, cancel := d.ctx()
+	defer cancel()
+	var exists int
+	err := d.conn.QueryRowContext(ctx, `SELECT 1 FROM rooms WHERE id = 'lobby' LIMIT 1`).Scan(&exists)
+	if err == nil {
 		return nil
 	}
-	_, err := d.conn.Exec(
+	if err != sql.ErrNoRows {
+		return err
+	}
+	_, err = d.conn.ExecContext(ctx,
 		`INSERT INTO rooms (id, type, name, created_by, created_at) VALUES ('lobby', 'lobby', 'Lobby', NULL, ?)`,
 		time.Now().Unix(),
 	)
@@ -108,7 +144,9 @@ func (d *Store) EnsureLobby() error {
 }
 
 func (d *Store) CreateRoom(id, roomType, name, createdBy string, createdAt int64) (*model.Room, error) {
-	_, err := d.conn.Exec(
+	ctx, cancel := d.ctx()
+	defer cancel()
+	_, err := d.conn.ExecContext(ctx,
 		`INSERT INTO rooms (id, type, name, created_by, created_at) VALUES (?, ?, ?, ?, ?)`,
 		id, roomType, name, nullIfEmpty(createdBy), createdAt,
 	)
@@ -125,9 +163,11 @@ func (d *Store) CreateRoom(id, roomType, name, createdBy string, createdAt int64
 }
 
 func (d *Store) GetRoom(id string) (*model.Room, error) {
+	ctx, cancel := d.ctx()
+	defer cancel()
 	var r model.Room
 	var name, createdBy sql.NullString
-	err := d.conn.QueryRow(
+	err := d.conn.QueryRowContext(ctx,
 		`SELECT id, type, name, created_by, created_at FROM rooms WHERE id = ?`, id,
 	).Scan(&r.ID, &r.Type, &name, &createdBy, &r.CreatedAt)
 	if err == sql.ErrNoRows {
@@ -146,24 +186,36 @@ func (d *Store) GetRoom(id string) (*model.Room, error) {
 }
 
 func (d *Store) AddMember(roomID, userID string, joinedAt int64) error {
-	_, err := d.conn.Exec(
+	ctx, cancel := d.ctx()
+	defer cancel()
+	_, err := d.conn.ExecContext(ctx,
 		`INSERT OR IGNORE INTO room_members (room_id, user_id, joined_at) VALUES (?, ?, ?)`,
 		roomID, userID, joinedAt,
 	)
 	return err
 }
 
+// IsMember uses an indexed point lookup (PK is room_id, user_id) capped at a
+// single row instead of COUNT(*), so it doesn't scan past the first match —
+// this runs on every inbound chat message, so it matters.
 func (d *Store) IsMember(roomID, userID string) (bool, error) {
-	var count int
-	err := d.conn.QueryRow(
-		`SELECT COUNT(*) FROM room_members WHERE room_id = ? AND user_id = ?`,
+	ctx, cancel := d.ctx()
+	defer cancel()
+	var exists int
+	err := d.conn.QueryRowContext(ctx,
+		`SELECT 1 FROM room_members WHERE room_id = ? AND user_id = ? LIMIT 1`,
 		roomID, userID,
-	).Scan(&count)
-	return count > 0, err
+	).Scan(&exists)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 func (d *Store) GetUserRooms(userID string) ([]model.Room, error) {
-	rows, err := d.conn.Query(`
+	ctx, cancel := d.ctx()
+	defer cancel()
+	rows, err := d.conn.QueryContext(ctx, `
 		SELECT r.id, r.type, r.name, r.created_by, r.created_at
 		FROM rooms r
 		INNER JOIN room_members rm ON r.id = rm.room_id
@@ -194,7 +246,9 @@ func (d *Store) GetUserRooms(userID string) ([]model.Room, error) {
 }
 
 func (d *Store) SaveMessage(roomID, senderID, content string, sentAt int64) (*model.Message, error) {
-	res, err := d.conn.Exec(
+	ctx, cancel := d.ctx()
+	defer cancel()
+	res, err := d.conn.ExecContext(ctx,
 		`INSERT INTO messages (room_id, sender_id, content, sent_at) VALUES (?, ?, ?, ?)`,
 		roomID, senderID, content, sentAt,
 	)
@@ -215,7 +269,9 @@ func (d *Store) GetMessages(roomID string, limit int) ([]model.Message, error) {
 	if limit <= 0 {
 		limit = 50
 	}
-	rows, err := d.conn.Query(`
+	ctx, cancel := d.ctx()
+	defer cancel()
+	rows, err := d.conn.QueryContext(ctx, `
 		SELECT id, room_id, sender_id, content, sent_at
 		FROM messages
 		WHERE room_id = ?
@@ -227,7 +283,7 @@ func (d *Store) GetMessages(roomID string, limit int) ([]model.Message, error) {
 	}
 	defer rows.Close()
 
-	var msgs []model.Message
+	msgs := make([]model.Message, 0, limit)
 	for rows.Next() {
 		var m model.Message
 		if err := rows.Scan(&m.ID, &m.RoomID, &m.SenderID, &m.Content, &m.SentAt); err != nil {
@@ -247,7 +303,9 @@ func (d *Store) GetMessages(roomID string, limit int) ([]model.Message, error) {
 }
 
 func (d *Store) GetRoomMembers(roomID string) ([]string, error) {
-	rows, err := d.conn.Query(`SELECT user_id FROM room_members WHERE room_id = ?`, roomID)
+	ctx, cancel := d.ctx()
+	defer cancel()
+	rows, err := d.conn.QueryContext(ctx, `SELECT user_id FROM room_members WHERE room_id = ?`, roomID)
 	if err != nil {
 		return nil, err
 	}
@@ -265,19 +323,21 @@ func (d *Store) GetRoomMembers(roomID string) ([]string, error) {
 }
 
 func (d *Store) DeleteRoom(roomID string) error {
-	tx, err := d.conn.Begin()
+	ctx, cancel := d.ctx()
+	defer cancel()
+	tx, err := d.conn.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 
-	if _, err := tx.Exec(`DELETE FROM messages WHERE room_id = ?`, roomID); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM messages WHERE room_id = ?`, roomID); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`DELETE FROM room_members WHERE room_id = ?`, roomID); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM room_members WHERE room_id = ?`, roomID); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`DELETE FROM rooms WHERE id = ? AND type = 'group'`, roomID); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM rooms WHERE id = ? AND type = 'group'`, roomID); err != nil {
 		return err
 	}
 
@@ -288,12 +348,23 @@ func (d *Store) Checkpoint() error {
 	return Checkpoint(d.conn)
 }
 
+// Optimize refreshes SQLite's query-planner statistics for long-lived
+// connections, per the sqlite docs' recommendation for apps that never
+// reopen their connection. Cheap: it only touches tables whose stats look
+// stale, so it's safe to run on a timer.
+func (d *Store) Optimize() error {
+	ctx, cancel := d.ctx()
+	defer cancel()
+	_, err := d.conn.ExecContext(ctx, `PRAGMA optimize`)
+	return err
+}
+
 func (d *Store) Ping() error {
 	return d.conn.Ping()
 }
 
 func (d *Store) GetDisplayNames(userIDs []string) (map[string]string, error) {
-	names := make(map[string]string)
+	names := make(map[string]string, len(userIDs))
 	if len(userIDs) == 0 {
 		return names, nil
 	}
@@ -307,7 +378,9 @@ func (d *Store) GetDisplayNames(userIDs []string) (map[string]string, error) {
 		`SELECT id, display_name FROM users WHERE id IN (%s)`,
 		strings.Join(placeholders, ","),
 	)
-	rows, err := d.conn.Query(query, args...)
+	ctx, cancel := d.ctx()
+	defer cancel()
+	rows, err := d.conn.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

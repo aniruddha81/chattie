@@ -13,6 +13,12 @@ const (
 	pongWait       = 60 * time.Second
 	pingPeriod     = (pongWait * 9) / 10
 	maxMessageSize = 4096
+
+	// Inbound message budget per client: a small burst allowance that
+	// refills steadily, enough for normal chatting but not for a client
+	// hammering the hub/DB with a flood of frames.
+	rateLimitPerSec = 5.0
+	rateLimitBurst  = 15.0
 )
 
 type Client struct {
@@ -22,16 +28,53 @@ type Client struct {
 	send     chan []byte
 	rooms    map[string]bool
 	sendOnce sync.Once
+	limiter  *rateLimiter
 }
 
 func NewClient(h *Hub, conn *websocket.Conn, userID string) *Client {
 	return &Client{
-		hub:    h,
-		conn:   conn,
-		userID: userID,
-		send:   make(chan []byte, outboundBuffer),
-		rooms:  make(map[string]bool),
+		hub:     h,
+		conn:    conn,
+		userID:  userID,
+		send:    make(chan []byte, outboundBuffer),
+		rooms:   make(map[string]bool),
+		limiter: newRateLimiter(rateLimitPerSec, rateLimitBurst),
 	}
+}
+
+// Allow reports whether the client is still within its inbound message
+// budget. ReadPump is the sole reader/caller per client, so no locking
+// is needed here.
+func (c *Client) Allow() bool {
+	return c.limiter.Allow()
+}
+
+// rateLimiter is a minimal token bucket: tokens refill continuously at
+// refillPerSec up to max, and each Allow() call spends one.
+type rateLimiter struct {
+	tokens float64
+	max    float64
+	refill float64
+	last   time.Time
+}
+
+func newRateLimiter(refillPerSec, max float64) *rateLimiter {
+	return &rateLimiter{tokens: max, max: max, refill: refillPerSec, last: time.Now()}
+}
+
+func (r *rateLimiter) Allow() bool {
+	now := time.Now()
+	elapsed := now.Sub(r.last).Seconds()
+	r.last = now
+	r.tokens += elapsed * r.refill
+	if r.tokens > r.max {
+		r.tokens = r.max
+	}
+	if r.tokens < 1 {
+		return false
+	}
+	r.tokens--
+	return true
 }
 
 func (c *Client) closeSend() {

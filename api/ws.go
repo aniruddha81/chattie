@@ -15,12 +15,13 @@ import (
 )
 
 type WSHandler struct {
-	store *db.Store
-	hub   *hub.Hub
+	store          *db.Store
+	hub            *hub.Hub
+	originPatterns []string
 }
 
-func NewWSHandler(store *db.Store, h *hub.Hub) *WSHandler {
-	return &WSHandler{store: store, hub: h}
+func NewWSHandler(store *db.Store, h *hub.Hub, allowedOrigins []string) *WSHandler {
+	return &WSHandler{store: store, hub: h, originPatterns: allowedOrigins}
 }
 
 func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -37,7 +38,7 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
-		OriginPatterns: []string{"*"},
+		OriginPatterns: h.originPatterns,
 	})
 	if err != nil {
 		log.Printf("ws upgrade: %v", err)
@@ -84,6 +85,12 @@ func (h *WSHandler) restoreMemberships(c *hub.Client, userID string) error {
 }
 
 func (h *WSHandler) handleMessage(c *hub.Client, raw []byte) {
+	if !c.Allow() {
+		// Silently drop: a flooding client shouldn't get an outbound reply
+		// for every dropped frame, or the reply itself becomes the flood.
+		return
+	}
+
 	var msg model.WSMessage
 	if err := json.Unmarshal(raw, &msg); err != nil {
 		return
@@ -177,8 +184,8 @@ func (h *WSHandler) handleCreateRoom(c *hub.Client, msg *model.WSMessage) {
 		roomID = db.GenerateRoomID()
 	}
 
-	name := strings.TrimSpace(msg.Content)
-	if name == "" {
+	name, ok := db.SanitizeName(msg.Content)
+	if !ok {
 		name = "Room " + roomID
 	}
 
@@ -231,8 +238,12 @@ func (h *WSHandler) handleDMStart(c *hub.Client, msg *model.WSMessage) {
 		}
 	}
 
-	_ = h.store.AddMember(roomID, c.UserID(), now)
-	_ = h.store.AddMember(roomID, targetID, now)
+	if err := h.store.AddMember(roomID, c.UserID(), now); err != nil {
+		log.Printf("add dm member %s: %v", c.UserID(), err)
+	}
+	if err := h.store.AddMember(roomID, targetID, now); err != nil {
+		log.Printf("add dm member %s: %v", targetID, err)
+	}
 	h.hub.JoinRoom(c, roomID)
 	h.hub.JoinUserToRoom(targetID, roomID)
 
@@ -241,7 +252,7 @@ func (h *WSHandler) handleDMStart(c *hub.Client, msg *model.WSMessage) {
 		Type:     "system",
 		RoomID:   roomID,
 		SenderID: "system",
-		Content:  "dm:"+roomID+":"+c.UserID(),
+		Content:  "dm:" + roomID + ":" + c.UserID(),
 		SentAt:   time.Now().Unix(),
 	})
 }
