@@ -117,7 +117,7 @@ func (h *Hub) dropClient(c *Client) {
 	}
 	c.rooms = make(map[string]bool)
 	c.closeSend()
-	_ = c.conn.Close()
+	_ = c.conn.CloseNow()
 }
 
 func (h *Hub) closeAllClients() {
@@ -134,7 +134,7 @@ func (h *Hub) Register(c *Client) {
 	select {
 	case h.register <- c:
 	case <-h.done:
-		c.conn.Close()
+		c.conn.CloseNow()
 	}
 }
 

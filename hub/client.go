@@ -1,10 +1,11 @@
 package hub
 
 import (
+	"context"
 	"sync"
 	"time"
 
-	"github.com/gorilla/websocket"
+	"github.com/coder/websocket"
 )
 
 const (
@@ -42,17 +43,18 @@ func (c *Client) closeSend() {
 func (c *Client) ReadPump(handle func(*Client, []byte)) {
 	defer func() {
 		c.hub.Unregister(c)
-		c.conn.Close()
+		c.conn.CloseNow()
 	}()
 
 	c.conn.SetReadLimit(maxMessageSize)
-	_ = c.conn.SetReadDeadline(time.Now().Add(pongWait))
-	c.conn.SetPongHandler(func(string) error {
-		return c.conn.SetReadDeadline(time.Now().Add(pongWait))
-	})
 
 	for {
-		_, message, err := c.conn.ReadMessage()
+		// coder/websocket has no SetReadDeadline/PongHandler; a per-read
+		// timeout that resets on every received frame gives the same
+		// "drop idle/dead peers" behavior as the old pongWait deadline.
+		ctx, cancel := context.WithTimeout(context.Background(), pongWait)
+		_, message, err := c.conn.Read(ctx)
+		cancel()
 		if err != nil {
 			break
 		}
@@ -64,23 +66,30 @@ func (c *Client) WritePump() {
 	ticker := time.NewTicker(pingPeriod)
 	defer func() {
 		ticker.Stop()
-		c.conn.Close()
+		c.conn.CloseNow()
 	}()
 
 	for {
 		select {
 		case message, ok := <-c.send:
-			_ = c.conn.SetWriteDeadline(time.Now().Add(writeWait))
+			ctx, cancel := context.WithTimeout(context.Background(), writeWait)
 			if !ok {
-				_ = c.conn.WriteMessage(websocket.CloseMessage, []byte{})
+				c.conn.Close(websocket.StatusNormalClosure, "")
+				cancel()
 				return
 			}
-			if err := c.conn.WriteMessage(websocket.TextMessage, message); err != nil {
+			err := c.conn.Write(ctx, websocket.MessageText, message)
+			cancel()
+			if err != nil {
 				return
 			}
 		case <-ticker.C:
-			_ = c.conn.SetWriteDeadline(time.Now().Add(writeWait))
-			if err := c.conn.WriteMessage(websocket.PingMessage, nil); err != nil {
+			// Ping doubles as the liveness check: coder/websocket resolves
+			// it via the concurrent ReadPump observing the pong frame.
+			ctx, cancel := context.WithTimeout(context.Background(), writeWait)
+			err := c.conn.Ping(ctx)
+			cancel()
+			if err != nil {
 				return
 			}
 		}

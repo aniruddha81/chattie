@@ -3,7 +3,7 @@ module chattie
 go 1.25.0
 
 require (
-	github.com/gorilla/websocket v1.5.3
+	github.com/coder/websocket v1.8.15
 	modernc.org/sqlite v1.56.0
 )
 
