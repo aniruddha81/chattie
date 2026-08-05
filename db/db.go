@@ -95,7 +95,7 @@ func Checkpoint(conn *sql.DB) error {
 // PingWithRetry verifies the DB is usable after open / after I/O hiccups.
 func PingWithRetry(conn *sql.DB, attempts int) error {
 	var err error
-	for i := 0; i < attempts; i++ {
+	for i := range attempts {
 		err = conn.Ping()
 		if err == nil {
 			return nil
