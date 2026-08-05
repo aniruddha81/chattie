@@ -257,7 +257,7 @@ Safer options:
 ## 13. Troubleshooting
 
 | Symptom | Check |
-|---------|--------|
+| --- | --- |
 | Page won’t load | `sudo systemctl status chattie`, `hostname -I`, firewall |
 | `bind: address already in use` | Another process on 8080: `sudo ss -ltnp \| grep 8080` |
 | Chats empty after reboot | Confirm `-db` path in the unit file; ensure `data/` is writable by `pi` |
@@ -272,7 +272,125 @@ journalctl -u chattie -n 100 --no-pager
 
 ---
 
-## 14. Quick reference
+## 14. Standalone Wi‑Fi hotspot (no router needed)
+
+The Pi 3B+'s onboard wireless chip can broadcast its own access point, so phones/laptops connect straight to the Pi with no internet or external router involved. The Pi only has one radio, so while it's hosting the hotspot it can't also use Wi‑Fi to reach another network — that's expected for a fully offline chat room.
+
+### Option A — `nmcli` (recommended on current Raspberry Pi OS / Bookworm+)
+
+Raspberry Pi OS ships with NetworkManager by default, which can create an AP in one command:
+
+```bash
+sudo nmcli device wifi hotspot ifname wlan0 ssid Chattie password "yourpassword123"
+```
+
+This brings up `wlan0` as an AP, starts DHCP for connecting clients, and gives the Pi a stable address on that network (usually `10.42.0.1`). Check it:
+
+```bash
+nmcli connection show
+ip addr show wlan0
+```
+
+Clients join the `Chattie` SSID and browse to `http://10.42.0.1:8080`.
+
+To make the hotspot start automatically on boot:
+
+```bash
+sudo nmcli connection modify Hotspot connection.autoconnect yes
+```
+
+(The connection created by the command above is usually named `Hotspot` — confirm with `nmcli connection show`.)
+
+To go back to normal Wi‑Fi client mode later:
+
+```bash
+sudo nmcli connection down Hotspot
+sudo nmcli device connect wlan0
+```
+
+### Option B — manual `hostapd` + `dnsmasq` (older Raspberry Pi OS / more control)
+
+Use this if NetworkManager isn't installed (older Bullseye images using `dhcpcd`).
+
+```bash
+sudo apt update
+sudo apt install -y hostapd dnsmasq
+sudo systemctl unmask hostapd
+```
+
+**Static IP on `wlan0`** — edit `/etc/dhcpcd.conf`, append:
+
+```text
+interface wlan0
+    static ip_address=192.168.4.1/24
+    nohook wpa_supplicant
+```
+
+**DHCP range** — edit `/etc/dnsmasq.conf` (back up the original first):
+
+```text
+interface=wlan0
+dhcp-range=192.168.4.2,192.168.4.20,255.255.255.0,24h
+```
+
+**Access point config** — create `/etc/hostapd/hostapd.conf`:
+
+```text
+interface=wlan0
+driver=nl80211
+ssid=Chattie
+hw_mode=g
+channel=7
+wmm_enabled=0
+macaddr_acl=0
+auth_algs=1
+ignore_broadcast_ssid=0
+wpa=2
+wpa_passphrase=yourpassword123
+wpa_key_mgmt=WPA-PSK
+wpa_pairwise=TKIP
+rsn_pairwise=CCMP
+```
+
+Point hostapd at that config in `/etc/default/hostapd`:
+
+```text
+DAEMON_CONF="/etc/hostapd/hostapd.conf"
+```
+
+Enable and start both services:
+
+```bash
+sudo systemctl enable hostapd dnsmasq
+sudo systemctl restart dhcpcd
+sudo systemctl start hostapd
+sudo systemctl start dnsmasq
+```
+
+Reboot to confirm it comes up clean:
+
+```bash
+sudo reboot
+```
+
+Clients join `Chattie` and browse to `http://192.168.4.1:8080`.
+
+### Firewall note
+
+If `ufw` is enabled (see §7), make sure port 8080 is allowed on the AP subnet too — the same rule (`sudo ufw allow 8080/tcp`) covers it since it's not interface-specific by default.
+
+### Troubleshooting the hotspot
+
+| Symptom | Check |
+| --- | --- |
+| SSID doesn't show up | `sudo systemctl status hostapd` (Option B) or `nmcli device status` (Option A) |
+| Clients connect but can't reach `chattie` | Confirm `chattie` is bound to `0.0.0.0:8080`, not `127.0.0.1` |
+| No IP handed out to clients | `sudo systemctl status dnsmasq`, check `/etc/dnsmasq.conf` interface name matches `wlan0` |
+| Works after manual start, not after reboot | Confirm services are `enable`d, not just `start`ed |
+
+---
+
+## 15. Quick reference
 
 ```bash
 # build (PC, 32-bit Pi)
@@ -283,4 +401,8 @@ sudo systemctl enable --now chattie
 
 # open in browser
 http://<PI_IP>:8080
+
+# standalone hotspot (no router needed)
+sudo nmcli device wifi hotspot ifname wlan0 ssid Chattie password "yourpassword123"
+# then open http://10.42.0.1:8080
 ```
