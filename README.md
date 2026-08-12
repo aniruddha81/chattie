@@ -25,13 +25,18 @@ Open a browser, get a short user ID, and chat in the lobby, group rooms, or DMs.
 
 ```
 chattie/
-├── main.go          # HTTP server, flags, graceful shutdown
-├── api/             # REST + WebSocket handlers
-├── hub/             # In-memory broadcast hub
-├── db/              # SQLite store & queries
-├── model/           # Shared types
-├── web/             # Static client (index.html, app.js, style.css)
-└── deploy/          # systemd unit for Raspberry Pi
+├── cmd/
+│   └── chattie/         # main package: wiring + graceful shutdown
+├── internal/
+│   ├── config/          # CLI flags -> Config
+│   ├── server/          # HTTP server, CORS, lifecycle
+│   ├── api/             # REST + WebSocket handlers
+│   ├── hub/             # In-memory broadcast hub
+│   ├── store/           # SQLite store & queries
+│   └── model/           # Shared types
+├── web/                 # Static client (index.html, app.js, style.css)
+├── configs/             # systemd unit for Raspberry Pi
+└── docs/                # project requirements & deployment guide
 ```
 
 ## Requirements
@@ -44,7 +49,7 @@ chattie/
 ```bash
 git clone <repo-url> chattie
 cd chattie
-go run .
+go run ./cmd/chattie
 ```
 
 Then open [http://localhost:8080](http://localhost:8080).
@@ -61,13 +66,13 @@ Then open [http://localhost:8080](http://localhost:8080).
 Example:
 
 ```bash
-go run . -addr :9000 -db ./data/chat.db -web ./web
+go run ./cmd/chattie -addr :9000 -db ./data/chat.db -web ./web
 ```
 
 ### Build
 
 ```bash
-go build -o chattie .
+go build -o chattie ./cmd/chattie
 ./chattie
 ```
 
@@ -88,19 +93,19 @@ Static UI is served from `/`.
 
 ## Deploy on Raspberry Pi 3B
 
-See [RASPBERRY_PI_3B_DEPLOYMENT.md](./RASPBERRY_PI_3B_DEPLOYMENT.md) for cross-compile, `scp`, and systemd setup.
+See [RASPBERRY_PI_3B_DEPLOYMENT.md](./docs/RASPBERRY_PI_3B_DEPLOYMENT.md) for cross-compile, `scp`, and systemd setup.
 
 Short version — cross-compile from your PC:
 
 ```bash
 # 32-bit Pi OS
-GOOS=linux GOARCH=arm GOARM=7 go build -o chattie .
+GOOS=linux GOARCH=arm GOARM=7 go build -o chattie ./cmd/chattie
 
 # 64-bit Pi OS
-GOOS=linux GOARCH=arm64 go build -o chattie .
+GOOS=linux GOARCH=arm64 go build -o chattie ./cmd/chattie
 ```
 
-Copy the binary, `web/`, and `deploy/chattie.service` to the Pi, then enable the systemd unit so it restarts on boot.
+Copy the binary, `web/`, and `configs/chattie.service` to the Pi, then enable the systemd unit so it restarts on boot.
 
 ## Design notes
 
@@ -110,8 +115,8 @@ Copy the binary, `web/`, and `deploy/chattie.service` to the Pi, then enable the
 
 ## Docs
 
-- [Project requirements](./Pi_Chat_Server_Project_Requirements.md)
-- [Pi 3B deployment guide](./RASPBERRY_PI_3B_DEPLOYMENT.md)
+- [Project requirements](./docs/PROJECT_REQUIREMENTS.md)
+- [Pi 3B deployment guide](./docs/RASPBERRY_PI_3B_DEPLOYMENT.md)
 
 ## License
 

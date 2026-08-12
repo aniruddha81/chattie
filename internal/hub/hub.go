@@ -5,8 +5,8 @@ import (
 	"log"
 	"sync"
 
-	"chattie/db"
-	"chattie/model"
+	"chattie/internal/model"
+	"chattie/internal/store"
 )
 
 const outboundBuffer = 256
@@ -36,7 +36,7 @@ type removeRoomRequest struct {
 }
 
 type Hub struct {
-	store *db.Store
+	store *store.Store
 
 	clients map[string]*Client
 	rooms   map[string]map[string]*Client
@@ -54,7 +54,7 @@ type Hub struct {
 	doneOnce sync.Once
 }
 
-func New(store *db.Store) *Hub {
+func New(store *store.Store) *Hub {
 	return &Hub{
 		store:      store,
 		clients:    make(map[string]*Client),
@@ -261,6 +261,6 @@ func (h *Hub) IsOnline(userID string) bool {
 	return ok
 }
 
-func (h *Hub) Store() *db.Store {
+func (h *Hub) Store() *store.Store {
 	return h.store
 }

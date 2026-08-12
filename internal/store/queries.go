@@ -1,4 +1,4 @@
-package db
+package store
 
 import (
 	"context"
@@ -13,7 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"chattie/model"
+	"chattie/internal/model"
 )
 
 const (

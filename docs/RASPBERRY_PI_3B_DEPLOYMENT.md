@@ -39,13 +39,13 @@ From the project root (`chattie-2`):
 **32-bit Raspberry Pi OS:**
 
 ```bash
-GOOS=linux GOARCH=arm GOARM=7 go build -o chattie .
+GOOS=linux GOARCH=arm GOARM=7 go build -o chattie ./cmd/chattie
 ```
 
 **64-bit Raspberry Pi OS:**
 
 ```bash
-GOOS=linux GOARCH=arm64 go build -o chattie .
+GOOS=linux GOARCH=arm64 go build -o chattie ./cmd/chattie
 ```
 
 You should get a single binary named `chattie` (no `.exe`).
@@ -53,7 +53,7 @@ You should get a single binary named `chattie` (no `.exe`).
 Windows PowerShell example (32-bit):
 
 ```powershell
-$env:GOOS="linux"; $env:GOARCH="arm"; $env:GOARM="7"; go build -o chattie .
+$env:GOOS="linux"; $env:GOARCH="arm"; $env:GOARM="7"; go build -o chattie ./cmd/chattie
 ```
 
 ---
@@ -71,7 +71,7 @@ From your PC (Git Bash / WSL / macOS / Linux):
 ```bash
 scp chattie pi@<PI_IP>:~/chattie/
 scp -r web/* pi@<PI_IP>:~/chattie/web/
-scp deploy/chattie.service pi@<PI_IP>:~/chattie/
+scp configs/chattie.service pi@<PI_IP>:~/chattie/
 ```
 
 Replace `<PI_IP>` with the Pi’s LAN IP (e.g. `192.168.1.42`). Find it on the Pi with:
@@ -187,7 +187,7 @@ sudo systemctl restart chattie
 On your PC:
 
 ```bash
-GOOS=linux GOARCH=arm GOARM=7 go build -o chattie .
+GOOS=linux GOARCH=arm GOARM=7 go build -o chattie ./cmd/chattie
 scp chattie pi@<PI_IP>:~/chattie/
 scp -r web/* pi@<PI_IP>:~/chattie/web/
 ```
@@ -394,7 +394,7 @@ If `ufw` is enabled (see §7), make sure port 8080 is allowed on the AP subnet t
 
 ```bash
 # build (PC, 32-bit Pi)
-GOOS=linux GOARCH=arm GOARM=7 go build -o chattie .
+GOOS=linux GOARCH=arm GOARM=7 go build -o chattie ./cmd/chattie
 
 # install / start (Pi)
 sudo systemctl enable --now chattie

@@ -7,17 +7,17 @@ import (
 	"strconv"
 	"time"
 
-	"chattie/db"
-	"chattie/hub"
-	"chattie/model"
+	"chattie/internal/hub"
+	"chattie/internal/model"
+	"chattie/internal/store"
 )
 
 type REST struct {
-	store *db.Store
+	store *store.Store
 	hub   *hub.Hub
 }
 
-func NewREST(store *db.Store, h *hub.Hub) *REST {
+func NewREST(store *store.Store, h *hub.Hub) *REST {
 	return &REST{store: store, hub: h}
 }
 
@@ -50,7 +50,7 @@ func (r *REST) handleRegister(w http.ResponseWriter, req *http.Request) {
 
 	now := time.Now().Unix()
 
-	name, hasName := db.SanitizeName(body.DisplayName)
+	name, hasName := store.SanitizeName(body.DisplayName)
 
 	if body.UserID != "" {
 		user, err := r.store.GetUser(body.UserID)
@@ -72,13 +72,13 @@ func (r *REST) handleRegister(w http.ResponseWriter, req *http.Request) {
 		}
 	}
 
-	id := db.GenerateUserID()
+	id := store.GenerateUserID()
 	for {
 		existing, _ := r.store.GetUser(id)
 		if existing == nil {
 			break
 		}
-		id = db.GenerateUserID()
+		id = store.GenerateUserID()
 	}
 
 	displayName := name
@@ -223,7 +223,7 @@ func (r *REST) handleUpdateProfile(w http.ResponseWriter, req *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid body")
 		return
 	}
-	name, ok := db.SanitizeName(body.DisplayName)
+	name, ok := store.SanitizeName(body.DisplayName)
 	if body.UserID == "" || !ok {
 		writeError(w, http.StatusBadRequest, "user_id and display_name required")
 		return

@@ -7,20 +7,20 @@ import (
 	"strings"
 	"time"
 
-	"chattie/db"
-	"chattie/hub"
-	"chattie/model"
+	"chattie/internal/hub"
+	"chattie/internal/model"
+	"chattie/internal/store"
 
 	"github.com/coder/websocket"
 )
 
 type WSHandler struct {
-	store          *db.Store
+	store          *store.Store
 	hub            *hub.Hub
 	originPatterns []string
 }
 
-func NewWSHandler(store *db.Store, h *hub.Hub, allowedOrigins []string) *WSHandler {
+func NewWSHandler(store *store.Store, h *hub.Hub, allowedOrigins []string) *WSHandler {
 	return &WSHandler{store: store, hub: h, originPatterns: allowedOrigins}
 }
 
@@ -116,7 +116,7 @@ func (h *WSHandler) handleChatMessage(c *hub.Client, msg *model.WSMessage) {
 	if msg.RoomID == "" {
 		return
 	}
-	content, ok := db.SanitizeContent(msg.Content)
+	content, ok := store.SanitizeContent(msg.Content)
 	if !ok {
 		return
 	}
@@ -170,7 +170,7 @@ func (h *WSHandler) handleJoinRoom(c *hub.Client, msg *model.WSMessage) {
 
 func (h *WSHandler) handleCreateRoom(c *hub.Client, msg *model.WSMessage) {
 	now := time.Now().Unix()
-	roomID := db.GenerateRoomID()
+	roomID := store.GenerateRoomID()
 	for i := 0; i < 8; i++ {
 		existing, err := h.store.GetRoom(roomID)
 		if err != nil {
@@ -181,10 +181,10 @@ func (h *WSHandler) handleCreateRoom(c *hub.Client, msg *model.WSMessage) {
 		if existing == nil {
 			break
 		}
-		roomID = db.GenerateRoomID()
+		roomID = store.GenerateRoomID()
 	}
 
-	name, ok := db.SanitizeName(msg.Content)
+	name, ok := store.SanitizeName(msg.Content)
 	if !ok {
 		name = "Room " + roomID
 	}
@@ -220,7 +220,7 @@ func (h *WSHandler) handleDMStart(c *hub.Client, msg *model.WSMessage) {
 		return
 	}
 
-	roomID := db.DMRoomID(c.UserID(), targetID)
+	roomID := store.DMRoomID(c.UserID(), targetID)
 	room, err := h.store.GetRoom(roomID)
 	if err != nil {
 		log.Printf("get dm room: %v", err)
