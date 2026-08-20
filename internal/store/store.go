@@ -96,8 +96,7 @@ func Checkpoint(conn *sql.DB) error {
 func PingWithRetry(conn *sql.DB, attempts int) error {
 	var err error
 	for i := range attempts {
-		err = conn.Ping()
-		if err == nil {
+		if err = conn.Ping(); err == nil {
 			return nil
 		}
 		time.Sleep(time.Duration(i+1) * 200 * time.Millisecond)

@@ -390,7 +390,51 @@ If `ufw` is enabled (see §7), make sure port 8080 is allowed on the AP subnet t
 
 ---
 
-## 15. Quick reference
+## 15. Load testing
+
+`cmd/stress` opens N real WebSocket connections, sends a fixed number of messages per connection, and reports round-trip latency. Run it **from your PC**, not the Pi.
+
+```bash
+# defaults: 20 workers x 20 messages, one per 2s, against 192.168.0.104:8080
+./scripts/run-stress.sh
+
+# heavier run
+WORKERS=100 COUNT=50 ./scripts/run-stress.sh
+
+# different host
+./scripts/run-stress.sh 192.168.1.42:8080
+```
+
+The wrapper prints the plan and waits for Enter, so you can start `htop` on the Pi first. Env vars: `WORKERS`, `COUNT`, `INTERVAL`, `ROOM`, `SIZE`, `HOST`.
+
+PowerShell has no `VAR=x cmd` prefix — call the binary directly there:
+
+```bash
+go run ./cmd/stress -host 192.168.0.104:8080 -workers 100 -count 50 -interval 2s
+```
+
+Each worker registers its own user, so the server mints a distinct random ID per connection. IDs are **not** derived from client IP — all N workers can run from one machine.
+
+### Fan-out is the real load
+
+Every message goes to all members of the room, so N workers in one room produce **N² deliveries** — the `sent` figure understates the work by a factor of N. 100 workers × 50 messages = 5,000 sends but ~500,000 delivered frames. The same users spread across several rooms is far lighter; one busy room is the worst case.
+
+### Measured results (Pi 3B+, wired Ethernet, DB on SD card)
+
+100 workers × 50 messages in the lobby: 5,000 sent, 489,570 frames delivered, **zero loss and zero reconnects**, but latency degraded badly — p50 41ms, p90 2.6s, p99 6.7s. At p90 the echo arrived after the next message had already been sent.
+
+Throughput held at roughly **4,400 outbound frames/sec**. The Pi falls behind on delivery well before it fails on correctness, so treat ~100 users in a single room as the practical ceiling, and expect worse over Wi-Fi than wired.
+
+### Two gotchas
+
+- **Rate limit.** Each client is capped at 5 msg/sec and excess frames are dropped *silently* (`rateLimitPerSec` in `internal/hub/client.go`). Below `-interval 200ms` you are measuring the limiter, not the Pi. The tool warns you.
+- **RAM not dropping afterwards is normal.** Go returns freed heap to the OS lazily, SQLite pages sit in reclaimable cache, and dead connections linger until the 60s read timeout. Check `free -h` a couple of minutes later and read the **`available`** column, not `used`. A real leak shows as RSS climbing across *repeated* runs and never settling.
+
+In `htop`, watch the **swap bar** rather than CPU — on 1GB, swapping to the SD card is what collapses latency.
+
+---
+
+## 16. Quick reference
 
 ```bash
 # build (PC, 32-bit Pi)
@@ -405,4 +449,7 @@ http://<PI_IP>:8080
 # standalone hotspot (no router needed)
 sudo nmcli device wifi hotspot ifname wlan0 ssid Chattie password "yourpassword123"
 # then open http://10.42.0.1:8080
+
+# load test (from PC, with htop running on the Pi)
+WORKERS=100 COUNT=50 ./scripts/run-stress.sh
 ```
