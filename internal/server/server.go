@@ -10,7 +10,7 @@ import (
 	"chattie/internal/api"
 	"chattie/internal/config"
 	"chattie/internal/hub"
-	"chattie/internal/store"
+	"chattie/internal/repo"
 )
 
 type Server struct {
@@ -19,7 +19,7 @@ type Server struct {
 	cfg  config.Config
 }
 
-func New(cfg config.Config, st *store.Store, h *hub.Hub) *Server {
+func New(cfg config.Config, st repo.Store, h *hub.Hub) *Server {
 	mux := http.NewServeMux()
 
 	rest := api.NewREST(st, h)

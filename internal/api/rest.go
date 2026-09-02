@@ -9,15 +9,15 @@ import (
 
 	"chattie/internal/hub"
 	"chattie/internal/model"
-	"chattie/internal/store"
+	"chattie/internal/repo"
 )
 
 type REST struct {
-	store *store.Store
+	store repo.Store
 	hub   *hub.Hub
 }
 
-func NewREST(store *store.Store, h *hub.Hub) *REST {
+func NewREST(store repo.Store, h *hub.Hub) *REST {
 	return &REST{store: store, hub: h}
 }
 
@@ -50,7 +50,7 @@ func (r *REST) handleRegister(w http.ResponseWriter, req *http.Request) {
 
 	now := time.Now().Unix()
 
-	name, hasName := store.SanitizeName(body.DisplayName)
+	name, hasName := model.SanitizeName(body.DisplayName)
 
 	if body.UserID != "" {
 		user, err := r.store.GetUser(body.UserID)
@@ -72,13 +72,13 @@ func (r *REST) handleRegister(w http.ResponseWriter, req *http.Request) {
 		}
 	}
 
-	id := store.GenerateUserID()
+	id := model.GenerateUserID()
 	for {
 		existing, _ := r.store.GetUser(id)
 		if existing == nil {
 			break
 		}
-		id = store.GenerateUserID()
+		id = model.GenerateUserID()
 	}
 
 	displayName := name
@@ -174,44 +174,39 @@ func (r *REST) handleListRooms(w http.ResponseWriter, req *http.Request) {
 }
 
 func (r *REST) handleDeleteRoom(w http.ResponseWriter, req *http.Request) {
-	roomID := req.PathValue("id")
 	userID := req.URL.Query().Get("user_id")
 	if userID == "" {
 		writeError(w, http.StatusBadRequest, "user_id required")
 		return
 	}
-
-	room, err := r.store.GetRoom(roomID)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "db error")
+	if code, msg := deleteGroupRoom(r.store, r.hub, req.PathValue("id"), userID); code != http.StatusOK {
+		writeError(w, code, msg)
 		return
 	}
-	if room == nil {
-		writeError(w, http.StatusNotFound, "room not found")
-		return
-	}
-	if room.Type != "group" {
-		writeError(w, http.StatusForbidden, "only group rooms can be deleted")
-		return
-	}
-	if room.CreatedBy != userID {
-		writeError(w, http.StatusForbidden, "only the creator can delete this room")
-		return
-	}
-
-	if err := r.store.DeleteRoom(roomID); err != nil {
-		writeError(w, http.StatusInternalServerError, "delete failed")
-		return
-	}
-
-	r.hub.RemoveRoom(roomID)
-	r.hub.Broadcast(&model.WSMessage{
-		Type:    "system",
-		RoomID:  roomID,
-		Content: "room_deleted",
-	})
-
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+// deleteGroupRoom checks that roomID is a group room owned by userID, then
+// removes it from the store and the live hub. Shared by the REST and
+// WebSocket delete handlers; returns http.StatusOK on success.
+func deleteGroupRoom(st repo.Store, h *hub.Hub, roomID, userID string) (int, string) {
+	room, err := st.GetRoom(roomID)
+	switch {
+	case err != nil:
+		return http.StatusInternalServerError, "db error"
+	case room == nil:
+		return http.StatusNotFound, "room not found"
+	case room.Type != "group":
+		return http.StatusForbidden, "only group rooms can be deleted"
+	case room.CreatedBy != userID:
+		return http.StatusForbidden, "only the creator can delete this room"
+	}
+	if err := st.DeleteRoom(roomID); err != nil {
+		return http.StatusInternalServerError, "delete failed"
+	}
+	h.RemoveRoom(roomID)
+	h.Broadcast(&model.WSMessage{Type: "system", RoomID: roomID, Content: "room_deleted"})
+	return http.StatusOK, "deleted"
 }
 
 func (r *REST) handleUpdateProfile(w http.ResponseWriter, req *http.Request) {
@@ -223,7 +218,7 @@ func (r *REST) handleUpdateProfile(w http.ResponseWriter, req *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid body")
 		return
 	}
-	name, ok := store.SanitizeName(body.DisplayName)
+	name, ok := model.SanitizeName(body.DisplayName)
 	if body.UserID == "" || !ok {
 		writeError(w, http.StatusBadRequest, "user_id and display_name required")
 		return

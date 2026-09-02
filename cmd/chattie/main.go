@@ -10,18 +10,18 @@ import (
 	"chattie/internal/config"
 	"chattie/internal/hub"
 	"chattie/internal/server"
-	"chattie/internal/store"
+	"chattie/internal/store/sqlite"
 )
 
 func main() {
 	cfg := config.Load()
 
-	conn, err := store.Open(cfg.DBPath)
+	conn, err := sqlite.Open(cfg.DBPath)
 	if err != nil {
 		log.Fatalf("database: %v", err)
 	}
 	defer func() {
-		if err := store.Checkpoint(conn); err != nil {
+		if err := sqlite.Checkpoint(conn); err != nil {
 			log.Printf("wal checkpoint: %v", err)
 		}
 		if err := conn.Close(); err != nil {
@@ -29,21 +29,19 @@ func main() {
 		}
 	}()
 
-	if err := store.PingWithRetry(conn, 5); err != nil {
+	if err := sqlite.PingWithRetry(conn, 5); err != nil {
 		log.Fatalf("database ping: %v", err)
 	}
 
-	st := store.NewStore(conn)
+	st := sqlite.New(conn)
 	if err := st.EnsureLobby(); err != nil {
 		log.Fatalf("lobby setup: %v", err)
 	}
 
-	h := hub.New(st)
+	h := hub.New()
 	go h.Run()
 
-	// Periodically flush WAL so sudden power loss still keeps recent chats,
-	// and refresh query-planner stats since this connection stays open for
-	// the life of the process.
+	// Periodically flush the WAL (power-loss safety) and refresh planner stats.
 	go func() {
 		t := time.NewTicker(5 * time.Minute)
 		defer t.Stop()

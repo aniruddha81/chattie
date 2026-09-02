@@ -6,68 +6,28 @@ import (
 	"sync"
 
 	"chattie/internal/model"
-	"chattie/internal/store"
 )
 
 const outboundBuffer = 256
 
-type joinRequest struct {
-	client *Client
-	roomID string
-}
-
-type leaveRequest struct {
-	client *Client
-	roomID string
-}
-
-type joinUserRequest struct {
-	userID string
-	roomID string
-}
-
-type sendUserRequest struct {
-	userID string
-	data   []byte
-}
-
-type removeRoomRequest struct {
-	roomID string
-}
-
+// Hub owns all connection and room state on a single goroutine (Run).
+// Every mutation is a closure posted to cmds and run there in order, so
+// the maps below need no locking.
 type Hub struct {
-	store *store.Store
-
 	clients map[string]*Client
 	rooms   map[string]map[string]*Client
 
-	register   chan *Client
-	unregister chan *Client
-	broadcast  chan *model.WSMessage
-	join       chan joinRequest
-	leave      chan leaveRequest
-	removeRoom chan removeRoomRequest
-	joinUser   chan joinUserRequest
-	sendUser   chan sendUserRequest
-
+	cmds     chan func()
 	done     chan struct{}
 	doneOnce sync.Once
 }
 
-func New(store *store.Store) *Hub {
+func New() *Hub {
 	return &Hub{
-		store:      store,
-		clients:    make(map[string]*Client),
-		rooms:      make(map[string]map[string]*Client),
-		register:   make(chan *Client),
-		unregister: make(chan *Client),
-		broadcast:  make(chan *model.WSMessage, 128),
-		join:       make(chan joinRequest, 64),
-		leave:      make(chan leaveRequest, 64),
-		removeRoom: make(chan removeRoomRequest, 16),
-		joinUser:   make(chan joinUserRequest, 64),
-		sendUser:   make(chan sendUserRequest, 64),
-		done:       make(chan struct{}),
+		clients: map[string]*Client{},
+		rooms:   map[string]map[string]*Client{},
+		cmds:    make(chan func(), 256),
+		done:    make(chan struct{}),
 	}
 }
 
@@ -75,111 +35,100 @@ func (h *Hub) Run() {
 	for {
 		select {
 		case <-h.done:
-			h.closeAllClients()
+			for _, c := range h.clients {
+				h.dropClient(c)
+			}
 			return
-		case client := <-h.register:
-			// Replace stale connection for the same user (browser refresh / reconnect)
-			if old, ok := h.clients[client.userID]; ok && old != client {
-				h.dropClient(old)
-			}
-			h.clients[client.userID] = client
-		case client := <-h.unregister:
-			if cur, ok := h.clients[client.userID]; ok && cur == client {
-				h.dropClient(client)
-			}
-		case req := <-h.join:
-			h.joinRoom(req.client, req.roomID)
-		case req := <-h.leave:
-			h.leaveRoom(req.client, req.roomID)
-		case req := <-h.removeRoom:
-			h.removeRoomMembers(req.roomID)
-		case req := <-h.joinUser:
-			if c, ok := h.clients[req.userID]; ok {
-				h.joinRoom(c, req.roomID)
-			}
-		case req := <-h.sendUser:
-			if c, ok := h.clients[req.userID]; ok {
-				select {
-				case c.send <- req.data:
-				default:
-				}
-			}
-		case msg := <-h.broadcast:
-			h.fanOut(msg)
+		case fn := <-h.cmds:
+			fn()
 		}
 	}
 }
 
-func (h *Hub) dropClient(c *Client) {
-	delete(h.clients, c.userID)
-	for roomID := range c.rooms {
-		h.removeFromRoom(roomID, c)
-	}
-	c.rooms = make(map[string]bool)
-	c.closeSend()
-	_ = c.conn.CloseNow()
-}
+func (h *Hub) Stop() { h.doneOnce.Do(func() { close(h.done) }) }
 
-func (h *Hub) closeAllClients() {
-	for _, c := range h.clients {
-		h.dropClient(c)
+// do posts fn to the hub goroutine; a no-op once the hub is stopping.
+func (h *Hub) do(fn func()) {
+	select {
+	case h.cmds <- fn:
+	case <-h.done:
 	}
-}
-
-func (h *Hub) Stop() {
-	h.doneOnce.Do(func() { close(h.done) })
 }
 
 func (h *Hub) Register(c *Client) {
 	select {
-	case h.register <- c:
+	case h.cmds <- func() {
+		if old, ok := h.clients[c.userID]; ok && old != c {
+			h.dropClient(old)
+		}
+		h.clients[c.userID] = c
+	}:
 	case <-h.done:
 		c.conn.CloseNow()
 	}
 }
 
 func (h *Hub) Unregister(c *Client) {
-	select {
-	case h.unregister <- c:
-	case <-h.done:
-	}
+	h.do(func() {
+		if cur, ok := h.clients[c.userID]; ok && cur == c {
+			h.dropClient(c)
+		}
+	})
 }
 
-func (h *Hub) Broadcast(msg *model.WSMessage) {
-	select {
-	case h.broadcast <- msg:
-	case <-h.done:
-	default:
-		log.Printf("broadcast channel full, dropping message for room %s", msg.RoomID)
-	}
-}
-
-func (h *Hub) JoinRoom(c *Client, roomID string) {
-	select {
-	case h.join <- joinRequest{client: c, roomID: roomID}:
-	case <-h.done:
-	}
-}
-
-func (h *Hub) LeaveRoom(c *Client, roomID string) {
-	select {
-	case h.leave <- leaveRequest{client: c, roomID: roomID}:
-	case <-h.done:
-	}
-}
+func (h *Hub) JoinRoom(c *Client, roomID string)  { h.do(func() { h.joinRoom(c, roomID) }) }
+func (h *Hub) LeaveRoom(c *Client, roomID string) { h.do(func() { h.leaveRoom(c, roomID) }) }
+func (h *Hub) RemoveRoom(roomID string)           { h.do(func() { h.removeRoomMembers(roomID) }) }
 
 func (h *Hub) JoinUserToRoom(userID, roomID string) {
+	h.do(func() {
+		if c, ok := h.clients[userID]; ok {
+			h.joinRoom(c, roomID)
+		}
+	})
+}
+
+// Broadcast fans a message out to a room. Marshalling happens on the
+// caller; a full queue drops the message rather than stalling the sender.
+func (h *Hub) Broadcast(msg *model.WSMessage) {
+	if msg.RoomID == "" {
+		return
+	}
+	data, err := json.Marshal(msg)
+	if err != nil {
+		log.Printf("marshal broadcast: %v", err)
+		return
+	}
 	select {
-	case h.joinUser <- joinUserRequest{userID: userID, roomID: roomID}:
+	case h.cmds <- func() { h.fanOut(msg.RoomID, data) }:
 	case <-h.done:
+	default:
+		log.Printf("hub queue full, dropping broadcast for room %s", msg.RoomID)
 	}
 }
 
-func (h *Hub) RemoveRoom(roomID string) {
-	select {
-	case h.removeRoom <- removeRoomRequest{roomID: roomID}:
-	case <-h.done:
+func (h *Hub) SendToUser(userID string, msg *model.WSMessage) {
+	data, err := json.Marshal(msg)
+	if err != nil {
+		return
 	}
+	h.do(func() {
+		if c, ok := h.clients[userID]; ok {
+			trySend(c, data)
+		}
+	})
+}
+
+// --- state mutators: only ever called on the hub goroutine ---
+
+func (h *Hub) dropClient(c *Client) {
+	delete(h.clients, c.userID)
+	for roomID := range c.rooms {
+		h.removeFromRoom(roomID, c)
+	}
+	c.rooms = map[string]bool{}
+	c.closeSend()
+	_ = c.conn.CloseNow()
 }
 
 func (h *Hub) joinRoom(c *Client, roomID string) {
@@ -187,8 +136,8 @@ func (h *Hub) joinRoom(c *Client, roomID string) {
 		return
 	}
 	c.rooms[roomID] = true
-	if _, ok := h.rooms[roomID]; !ok {
-		h.rooms[roomID] = make(map[string]*Client)
+	if h.rooms[roomID] == nil {
+		h.rooms[roomID] = map[string]*Client{}
 	}
 	h.rooms[roomID][c.userID] = c
 }
@@ -199,68 +148,38 @@ func (h *Hub) leaveRoom(c *Client, roomID string) {
 }
 
 func (h *Hub) removeFromRoom(roomID string, c *Client) {
-	if members, ok := h.rooms[roomID]; ok {
-		delete(members, c.userID)
-		if len(members) == 0 {
-			delete(h.rooms, roomID)
-		}
+	members := h.rooms[roomID]
+	if members == nil {
+		return
+	}
+	delete(members, c.userID)
+	if len(members) == 0 {
+		delete(h.rooms, roomID)
 	}
 }
 
 func (h *Hub) removeRoomMembers(roomID string) {
-	members, ok := h.rooms[roomID]
-	if !ok {
-		return
-	}
-	for _, c := range members {
+	for _, c := range h.rooms[roomID] {
 		delete(c.rooms, roomID)
 	}
 	delete(h.rooms, roomID)
 }
 
-func (h *Hub) fanOut(msg *model.WSMessage) {
-	roomID := msg.RoomID
-	if roomID == "" {
-		return
-	}
-
-	members, ok := h.rooms[roomID]
-	if !ok {
-		return
-	}
-
-	data, err := json.Marshal(msg)
-	if err != nil {
-		log.Printf("marshal broadcast: %v", err)
-		return
-	}
-
-	for _, c := range members {
-		select {
-		case c.send <- data:
-		default:
+func (h *Hub) fanOut(roomID string, data []byte) {
+	for _, c := range h.rooms[roomID] {
+		if !trySend(c, data) {
 			log.Printf("slow client %s, disconnecting", c.userID)
-			go func(cl *Client) { h.Unregister(cl) }(c)
+			go h.Unregister(c)
 		}
 	}
 }
 
-func (h *Hub) SendToUser(userID string, msg *model.WSMessage) {
-	data, err := json.Marshal(msg)
-	if err != nil {
-		return
-	}
+// trySend does a non-blocking write to a client's outbound buffer.
+func trySend(c *Client, data []byte) bool {
 	select {
-	case h.sendUser <- sendUserRequest{userID: userID, data: data}:
-	case <-h.done:
+	case c.send <- data:
+		return true
+	default:
+		return false
 	}
-}
-
-func (h *Hub) IsOnline(userID string) bool {
-	_, ok := h.clients[userID]
-	return ok
-}
-
-func (h *Hub) Store() *store.Store {
-	return h.store
 }

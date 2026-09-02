@@ -1,4 +1,7 @@
-package store
+// Package sqlite is the SQLite-backed implementation of the repo interfaces,
+// tuned for a Raspberry Pi on an SD card: one writer connection, WAL mode,
+// and periodic checkpoints so power loss still leaves a consistent database.
+package sqlite
 
 import (
 	"database/sql"
@@ -85,8 +88,7 @@ func Open(path string) (*sql.DB, error) {
 	return conn, nil
 }
 
-// CheckpointWAL flushes the WAL into the main DB file so a crash/reboot
-// leaves a consistent on-disk database with chat history intact.
+// Checkpoint flushes the WAL into the main DB file.
 func Checkpoint(conn *sql.DB) error {
 	_, err := conn.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
 	return err

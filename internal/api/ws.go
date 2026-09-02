@@ -9,18 +9,18 @@ import (
 
 	"chattie/internal/hub"
 	"chattie/internal/model"
-	"chattie/internal/store"
+	"chattie/internal/repo"
 
 	"github.com/coder/websocket"
 )
 
 type WSHandler struct {
-	store          *store.Store
+	store          repo.Store
 	hub            *hub.Hub
 	originPatterns []string
 }
 
-func NewWSHandler(store *store.Store, h *hub.Hub, allowedOrigins []string) *WSHandler {
+func NewWSHandler(store repo.Store, h *hub.Hub, allowedOrigins []string) *WSHandler {
 	return &WSHandler{store: store, hub: h, originPatterns: allowedOrigins}
 }
 
@@ -116,7 +116,7 @@ func (h *WSHandler) handleChatMessage(c *hub.Client, msg *model.WSMessage) {
 	if msg.RoomID == "" {
 		return
 	}
-	content, ok := store.SanitizeContent(msg.Content)
+	content, ok := model.SanitizeContent(msg.Content)
 	if !ok {
 		return
 	}
@@ -170,7 +170,7 @@ func (h *WSHandler) handleJoinRoom(c *hub.Client, msg *model.WSMessage) {
 
 func (h *WSHandler) handleCreateRoom(c *hub.Client, msg *model.WSMessage) {
 	now := time.Now().Unix()
-	roomID := store.GenerateRoomID()
+	roomID := model.GenerateRoomID()
 	for i := 0; i < 8; i++ {
 		existing, err := h.store.GetRoom(roomID)
 		if err != nil {
@@ -181,10 +181,10 @@ func (h *WSHandler) handleCreateRoom(c *hub.Client, msg *model.WSMessage) {
 		if existing == nil {
 			break
 		}
-		roomID = store.GenerateRoomID()
+		roomID = model.GenerateRoomID()
 	}
 
-	name, ok := store.SanitizeName(msg.Content)
+	name, ok := model.SanitizeName(msg.Content)
 	if !ok {
 		name = "Room " + roomID
 	}
@@ -220,7 +220,7 @@ func (h *WSHandler) handleDMStart(c *hub.Client, msg *model.WSMessage) {
 		return
 	}
 
-	roomID := store.DMRoomID(c.UserID(), targetID)
+	roomID := model.DMRoomID(c.UserID(), targetID)
 	room, err := h.store.GetRoom(roomID)
 	if err != nil {
 		log.Printf("get dm room: %v", err)
@@ -263,32 +263,10 @@ func (h *WSHandler) handleDeleteRoom(c *hub.Client, msg *model.WSMessage) {
 		return
 	}
 
-	room, err := h.store.GetRoom(roomID)
-	if err != nil || room == nil {
-		h.sendSystem(c, roomID, "room not found")
+	if code, reason := deleteGroupRoom(h.store, h.hub, roomID, c.UserID()); code != 200 {
+		h.sendSystem(c, roomID, reason)
 		return
 	}
-	if room.Type != "group" {
-		h.sendSystem(c, roomID, "cannot delete this room type")
-		return
-	}
-	if room.CreatedBy != c.UserID() {
-		h.sendSystem(c, roomID, "only creator can delete")
-		return
-	}
-
-	if err := h.store.DeleteRoom(roomID); err != nil {
-		log.Printf("delete room: %v", err)
-		h.sendSystem(c, roomID, "delete failed")
-		return
-	}
-
-	h.hub.RemoveRoom(roomID)
-	h.hub.Broadcast(&model.WSMessage{
-		Type:    "system",
-		RoomID:  roomID,
-		Content: "room_deleted",
-	})
 	h.sendSystem(c, roomID, "deleted:"+roomID)
 }
 
