@@ -17,7 +17,7 @@ Open a browser, get a short user ID, and chat in the lobby, group rooms, or DMs.
 
 | Layer    | Tech                                      |
 |----------|-------------------------------------------|
-| Backend  | Go 1.22+, coder/websocket                 |
+| Backend  | Go 1.27+, coder/websocket                 |
 | Storage  | SQLite (`modernc.org/sqlite`, pure Go)    |
 | Frontend | Vanilla HTML / CSS / JS                   |
 
@@ -41,7 +41,7 @@ chattie/
 
 ## Requirements
 
-- Go **1.22+**
+- Go **1.27+**
 - (Optional) Raspberry Pi 3B on the same LAN for always-on hosting
 
 ## Quick start

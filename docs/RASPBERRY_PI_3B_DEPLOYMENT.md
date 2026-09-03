@@ -8,7 +8,7 @@ This guide gets the Go chat server running as an always-on LAN service on a **Ra
 
 - Raspberry Pi 3B with Raspberry Pi OS (32-bit or 64-bit)
 - Same Wi‑Fi/LAN as the devices that will open the chat page
-- A PC (Windows/macOS/Linux) with Go **1.22+** installed (recommended: build on PC, copy binary to Pi)
+- A PC (Windows/macOS/Linux) with Go **1.27+** installed (recommended: build on PC, copy binary to Pi)
 - SSH access to the Pi (`ssh pi@<pi-ip>`)
 
 Optional but recommended:
