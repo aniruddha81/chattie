@@ -1,0 +1,141 @@
+package ai
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestAsk(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		if r.URL.Path != "/v1/chat/completions" || req["response_format"] == nil || req["stream"] != true {
+			t.Errorf("path %s, response_format %v, stream %v", r.URL.Path, req["response_format"], req["stream"])
+		}
+		sse(w, `{"reply":" Turning on the \"red\" light. ","red":"on","green":"off"}`)
+	}))
+	defer srv.Close()
+
+	var seen []string
+	c := &Client{URL: srv.URL, Model: "test", Lights: []string{"red", "green"}}
+	a, err := c.Ask(context.Background(), "red please", "red=off green=off", func(r string) { seen = append(seen, r) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Reply != `Turning on the "red" light.` {
+		t.Errorf("reply %q", a.Reply)
+	}
+	if len(a.Lights) != 2 || !a.Lights["red"] || a.Lights["green"] {
+		t.Errorf("lights %v, want red on, green off", a.Lights)
+	}
+	if len(seen) < 3 || seen[len(seen)-1] != a.Reply {
+		t.Errorf("streamed %q, want several growing pieces ending in the reply", seen)
+	}
+	for i := 1; i < len(seen); i++ {
+		if !strings.HasPrefix(seen[i], seen[i-1]) {
+			t.Errorf("piece %q does not extend %q", seen[i], seen[i-1])
+		}
+	}
+}
+
+func TestAskOllamaError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"error":"model not found"}`, http.StatusNotFound)
+	}))
+	defer srv.Close()
+
+	c := &Client{URL: srv.URL, Model: "missing", Lights: []string{"red"}}
+	if _, err := c.Ask(context.Background(), "hi", "", nil); err == nil || !strings.Contains(err.Error(), "model not found") {
+		t.Fatalf("got %v, want model not found error", err)
+	}
+}
+
+// The rule must win even when the model picks something else.
+func TestAskRuleOverridesModel(t *testing.T) {
+	var schema string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			ResponseFormat struct {
+				JSONSchema struct{ Schema json.RawMessage } `json:"json_schema"`
+			} `json:"response_format"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		schema = string(req.ResponseFormat.JSONSchema.Schema)
+		sse(w, `{"reply":"Green on.","red":"off","green":"on"}`)
+	}))
+	defer srv.Close()
+
+	c := &Client{URL: srv.URL, Lights: []string{"red", "green"}}
+	a, err := c.Ask(context.Background(), "It's too DARK in here", "red=off green=off", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !a.Lights["red"] || !a.Lights["green"] {
+		t.Fatalf("lights %v, want red and green on", a.Lights)
+	}
+	if !strings.HasPrefix(schema, `{"type":"object","properties":{"reply"`) {
+		t.Errorf("reply must be the first property, schema %s", schema)
+	}
+}
+
+func TestRuleFor(t *testing.T) {
+	allOn := map[string]bool{"red": true, "green": true}
+	allOff := map[string]bool{"red": false, "green": false}
+	red := map[string]bool{"red": true, "green": false}
+	green := map[string]bool{"red": false, "green": true}
+	cases := []struct {
+		q    string
+		want map[string]bool
+	}{
+		{"it is too dark", allOn},
+		{"I can’t see anything", allOn},
+		{"party time!", allOn},
+		{"STOP!", red},
+		{"ok you can go now", green},
+		{"good night", allOff},
+		{"time to go to sleep", allOff}, // sleep rule comes before go
+		{"what is a goroutine?", nil},   // "go" must be a whole word
+		{"what is a deadlock?", nil},
+	}
+	for _, c := range cases {
+		if got := RuleFor(c.q); !maps.Equal(got, c.want) {
+			t.Errorf("%q: got %v, want %v", c.q, got, c.want)
+		}
+	}
+}
+
+func TestPartialReply(t *testing.T) {
+	cases := map[string]string{
+		``:                           "",
+		`{"rep`:                      "",
+		`{"reply":`:                  "",
+		`{"reply":"Hel`:              "Hel",
+		`{"reply":"Say \"hi`:         `Say "hi`,
+		`{"reply":"a\`:               "a",   // half an escape
+		`{"reply":"caf\u00`:          "caf", // half a \u escape
+		`{"reply":"done","red":"on"`: "done",
+	}
+	for in, want := range cases {
+		if got := partialReply(in); got != want {
+			t.Errorf("partialReply(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// sse answers like llama-server with stream:true, in 3-byte pieces so the
+// client sees half-written JSON and escapes.
+func sse(w http.ResponseWriter, content string) {
+	w.Header().Set("Content-Type", "text/event-stream")
+	for i := 0; i < len(content); i += 3 {
+		piece := content[i:min(i+3, len(content))]
+		b, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]string{"content": piece}}}})
+		fmt.Fprintf(w, "data: %s\n\n", b)
+	}
+	fmt.Fprint(w, "data: [DONE]\n\n")
+}

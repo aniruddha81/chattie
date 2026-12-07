@@ -7,8 +7,11 @@ import (
 	"syscall"
 	"time"
 
+	"chattie/internal/ai"
+	"chattie/internal/api"
 	"chattie/internal/config"
 	"chattie/internal/hub"
+	"chattie/internal/lights"
 	"chattie/internal/server"
 	"chattie/internal/store/sqlite"
 )
@@ -38,6 +41,22 @@ func main() {
 		log.Fatalf("lobby setup: %v", err)
 	}
 
+	if err := ensureBotUser(st); err != nil {
+		log.Fatalf("bot user: %v", err)
+	}
+
+	lt := lights.New()
+	defer func() {
+		for _, n := range lights.Names {
+			_ = lt.Set(n, false) // leave the relays off after stopping
+		}
+	}()
+
+	var bot *ai.Client
+	if cfg.LLMURL != "" {
+		bot = &ai.Client{URL: cfg.LLMURL, Model: cfg.LLMModel, Lights: lights.Names}
+	}
+
 	h := hub.New()
 	go h.Run()
 
@@ -55,7 +74,7 @@ func main() {
 		}
 	}()
 
-	srv := server.New(cfg, st, h)
+	srv := server.New(cfg, st, h, lt, bot)
 	srv.Start()
 
 	quit := make(chan os.Signal, 1)
@@ -68,4 +87,14 @@ func main() {
 		log.Printf("final checkpoint: %v", err)
 	}
 	log.Println("bye")
+}
+
+// ensureBotUser creates the user the AI posts as (messages reference users).
+func ensureBotUser(st *sqlite.Store) error {
+	u, err := st.GetUser(api.BotID)
+	if err != nil || u != nil {
+		return err
+	}
+	_, err = st.CreateUser(api.BotID, "Pi AI", time.Now().Unix())
+	return err
 }

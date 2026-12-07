@@ -1,27 +1,37 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"log"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
+	"chattie/internal/ai"
 	"chattie/internal/hub"
+	"chattie/internal/lights"
 	"chattie/internal/model"
 	"chattie/internal/repo"
 
 	"github.com/coder/websocket"
 )
 
+// BotID is the user the AI posts as; main creates it at startup.
+const BotID = "PI-AI"
+
 type WSHandler struct {
 	store          repo.Store
 	hub            *hub.Hub
 	originPatterns []string
+	lights         *lights.Lights
+	bot            *ai.Client // nil when no LLM is configured
+	aiBusy         atomic.Bool
 }
 
-func NewWSHandler(store repo.Store, h *hub.Hub, allowedOrigins []string) *WSHandler {
-	return &WSHandler{store: store, hub: h, originPatterns: allowedOrigins}
+func NewWSHandler(store repo.Store, h *hub.Hub, allowedOrigins []string, lt *lights.Lights, bot *ai.Client) *WSHandler {
+	return &WSHandler{store: store, hub: h, originPatterns: allowedOrigins, lights: lt, bot: bot}
 }
 
 func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -55,6 +65,9 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.sendSystem(client, "lobby", "connected:"+userID)
+	if data, err := json.Marshal(h.lightsMsg()); err == nil {
+		client.Send(data)
+	}
 
 	go client.WritePump()
 	client.ReadPump(h.handleMessage)
@@ -143,6 +156,114 @@ func (h *WSHandler) handleChatMessage(c *hub.Client, msg *model.WSMessage) {
 		SentAt:   saved.SentAt,
 	}
 	h.hub.Broadcast(out)
+
+	if want, ok := h.lights.Command(content); ok {
+		h.switchLights(msg.RoomID, want, c.UserID())
+	} else if q, ok := aiQuestion(content); ok {
+		go h.askAI(msg.RoomID, q)
+	}
+}
+
+// aiQuestion returns the text after a leading "@ai".
+func aiQuestion(content string) (string, bool) {
+	if len(content) < 3 || !strings.EqualFold(content[:3], "@ai") {
+		return "", false
+	}
+	rest := content[3:]
+	if rest != "" && rest[0] != ' ' && rest[0] != ',' && rest[0] != ':' {
+		return "", false // e.g. "@aim", not addressed to the bot
+	}
+	return strings.TrimSpace(strings.TrimLeft(rest, ",:")), true
+}
+
+func (h *WSHandler) askAI(roomID, question string) {
+	if h.bot == nil {
+		h.note(roomID, "Pi-AI is not enabled on this server.")
+		return
+	}
+	if question == "" {
+		h.note(roomID, "Ask Pi-AI something, for example @ai turn on the red light")
+		return
+	}
+	// Obvious requests ("dark", "stop"…) switch the LEDs now instead of after
+	// the model's ~5 s; the model then sees the new state and agrees with it.
+	if want := ai.RuleFor(question); want != nil {
+		h.switchLights(roomID, want, BotID)
+	}
+	// One question at a time: the Pi's CPU runs the model, parallel requests would only queue there.
+	if !h.aiBusy.CompareAndSwap(false, true) {
+		h.note(roomID, "Pi-AI is busy answering. Try again in a moment.")
+		return
+	}
+	defer h.aiBusy.Store(false)
+
+	h.note(roomID, "Pi-AI is thinking…")
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	// Unsaved preview of the reply while it streams; the saved "message" below replaces it.
+	stream := func(text string) {
+		h.hub.Broadcast(&model.WSMessage{Type: "ai_partial", RoomID: roomID, SenderID: BotID, Content: text, SentAt: time.Now().Unix()})
+	}
+	a, err := h.bot.Ask(ctx, question, h.lights.Status(), stream)
+	if err != nil {
+		log.Printf("ai: %v", err)
+		h.note(roomID, "Pi-AI is offline right now.")
+		return
+	}
+
+	reply, ok := model.SanitizeContent(a.Reply)
+	if !ok {
+		reply = "Done."
+	}
+	saved, err := h.store.SaveMessage(roomID, BotID, reply, time.Now().Unix())
+	if err != nil {
+		log.Printf("save ai message: %v", err)
+		return
+	}
+	h.hub.Broadcast(&model.WSMessage{Type: "message", RoomID: roomID, SenderID: BotID, Content: saved.Content, SentAt: saved.SentAt})
+
+	if len(a.Lights) > 0 {
+		h.switchLights(roomID, a.Lights, BotID)
+	}
+}
+
+// switchLights flips the relays, then tells every client (all are in the
+// lobby) the new state and posts a note in the room the request came from.
+func (h *WSHandler) switchLights(roomID string, want map[string]bool, by string) {
+	var done []string
+	for _, n := range lights.Names {
+		on, ok := want[n]
+		if !ok || h.lights.Get(n) == on {
+			continue // the model often repeats the current state; only report real changes
+		}
+		if err := h.lights.Set(n, on); err != nil {
+			log.Printf("lights: %v", err)
+			h.note(roomID, "Could not switch the "+n+" light.")
+			continue
+		}
+		state := "off"
+		if on {
+			state = "on"
+		}
+		done = append(done, n+" "+state)
+	}
+	h.hub.Broadcast(h.lightsMsg())
+	if len(done) > 0 {
+		if by == BotID {
+			by = "Pi-AI"
+		}
+		h.note(roomID, by+" turned "+strings.Join(done, ", "))
+	}
+}
+
+func (h *WSHandler) lightsMsg() *model.WSMessage {
+	return &model.WSMessage{Type: "lights", RoomID: "lobby", SenderID: "system", Content: h.lights.Status(), SentAt: time.Now().Unix()}
+}
+
+// note broadcasts an unsaved system line to a room. No ':' in text: the
+// client treats the part before the first ':' as a system action.
+func (h *WSHandler) note(roomID, text string) {
+	h.hub.Broadcast(&model.WSMessage{Type: "system", RoomID: roomID, SenderID: "system", Content: text, SentAt: time.Now().Unix()})
 }
 
 func (h *WSHandler) handleJoinRoom(c *hub.Client, msg *model.WSMessage) {

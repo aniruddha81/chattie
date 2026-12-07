@@ -107,6 +107,40 @@ GOOS=linux GOARCH=arm64 go build -o chattie ./cmd/chattie
 
 Copy the binary, `web/`, and `configs/chattie.service` to the Pi, then enable the systemd unit so it restarts on boot.
 
+## Pi 5: relay lights + offline AI
+
+On the Pi 5, Chattie also switches two LEDs through a 4-channel relay module and runs an offline AI bot (`PI-AI`) on llama.cpp.
+
+In chat (or with the Red / Green buttons in the header):
+
+| Type | Does |
+|------|------|
+| `/red`, `/green`, `/all` | Toggle a light (`/all`: everything off if any is on, else all on). `/red on` / `/red off` also work |
+| `@ai it's too dark here` | AI answers and may switch lights (answers in ~5–9 s) |
+
+### Wiring (Pi powered off, relay jumper JD-VCC/VCC removed)
+
+| Relay module | Pi 5 pin |
+|---|---|
+| VCC | 1 (3.3 V) |
+| JD-VCC | 2 (5 V) |
+| GND | 6 |
+| IN1 (red) | 11 (GPIO17) |
+| IN2 (green) | 13 (GPIO27) |
+
+Each LED: Pi pin 4 (5 V) → relay COM (middle screw) → relay NO → 220 Ω → LED long leg; LED short leg → Pi pin 9 (GND). Wire both COMs together.
+The module is active-low; Chattie switches every relay off at start and stop. Without `pinctrl` (e.g. on a PC) light commands only update the UI.
+
+### Deploy
+
+```bash
+./scripts/deploy-pi5.sh chpi@192.168.0.107
+```
+
+Builds for arm64, copies to `~/chattie`, and installs two systemd **user** services that start at boot:
+`llama.service` (llama-server, `~/models/LFM3-1.7B-QAD-Q4_0.gguf`, port 8081, thinking disabled) and `chattie.service` (port 8080).
+Logs on the Pi: `journalctl -f _SYSTEMD_USER_UNIT=chattie.service` (or `llama.service`).
+
 ## Design notes
 
 - Single process; WAL SQLite with periodic checkpoints (safer on sudden power loss)

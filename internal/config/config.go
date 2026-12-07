@@ -11,6 +11,8 @@ type Config struct {
 	DBPath         string
 	WebDir         string
 	AllowedOrigins []string
+	LLMURL         string
+	LLMModel       string
 }
 
 func Load() Config {
@@ -18,6 +20,8 @@ func Load() Config {
 	dbPath := flag.String("db", "chat.db", "sqlite database path")
 	webDir := flag.String("web", "web", "static web files directory")
 	originFlag := flag.String("allowed-origin", "*", "comma-separated origins allowed for CORS/WebSocket (e.g. https://chat.example.com); \"*\" allows any, fine for LAN-only use")
+	llmURL := flag.String("llm-url", "http://127.0.0.1:8081", "OpenAI-compatible LLM server (llama-server, Ollama) for the @ai bot; empty disables it")
+	llmModel := flag.String("llm-model", "local", "model name sent to the LLM server (llama-server ignores it; Ollama needs e.g. qwen2.5:1.5b)")
 	flag.Parse()
 
 	cfg := Config{
@@ -25,6 +29,8 @@ func Load() Config {
 		DBPath:         *dbPath,
 		WebDir:         *webDir,
 		AllowedOrigins: parseOrigins(*originFlag),
+		LLMURL:         strings.TrimRight(*llmURL, "/"),
+		LLMModel:       *llmModel,
 	}
 
 	if abs, err := filepath.Abs(cfg.DBPath); err == nil {

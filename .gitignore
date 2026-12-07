@@ -4,3 +4,4 @@ chattie.exe
 chat.db-shm
 chat.db-wal
 /tmp
+build/

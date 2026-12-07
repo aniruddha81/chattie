@@ -1,0 +1,17 @@
+# systemd *user* unit for the Pi 5 (chat + relay lights + @ai). Installed by scripts/deploy-pi5.sh.
+[Unit]
+Description=Chattie chat server
+Wants=llama.service
+After=llama.service
+
+[Service]
+WorkingDirectory=%h/chattie
+ExecStart=%h/chattie/chattie -addr :8080 -db %h/chattie/data/chat.db -web %h/chattie/web -llm-url http://127.0.0.1:8081
+Restart=always
+RestartSec=3
+# clean stop so SQLite WAL is checkpointed and relays are switched off
+TimeoutStopSec=15
+KillSignal=SIGTERM
+
+[Install]
+WantedBy=default.target

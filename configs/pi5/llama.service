@@ -1,0 +1,12 @@
+# systemd *user* unit: the local LLM behind Chattie's @ai bot.
+# --reasoning-budget 0: LFM3 is a reasoning model; thinking would eat every token and take ~20s.
+[Unit]
+Description=llama.cpp server for Chattie @ai
+
+[Service]
+ExecStart=%h/llama.cpp/build/bin/llama-server -m %h/models/LFM3-1.7B-QAD-Q4_0.gguf --host 127.0.0.1 --port 8081 -c 4096 -t 4 --reasoning-budget 0
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

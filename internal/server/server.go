@@ -7,9 +7,11 @@ import (
 	"slices"
 	"time"
 
+	"chattie/internal/ai"
 	"chattie/internal/api"
 	"chattie/internal/config"
 	"chattie/internal/hub"
+	"chattie/internal/lights"
 	"chattie/internal/repo"
 )
 
@@ -19,13 +21,13 @@ type Server struct {
 	cfg  config.Config
 }
 
-func New(cfg config.Config, st repo.Store, h *hub.Hub) *Server {
+func New(cfg config.Config, st repo.Store, h *hub.Hub, lt *lights.Lights, bot *ai.Client) *Server {
 	mux := http.NewServeMux()
 
 	rest := api.NewREST(st, h)
 	rest.Register(mux)
 
-	wsHandler := api.NewWSHandler(st, h, cfg.AllowedOrigins)
+	wsHandler := api.NewWSHandler(st, h, cfg.AllowedOrigins, lt, bot)
 	mux.Handle("GET /ws", wsHandler)
 
 	fileServer := http.FileServer(http.Dir(cfg.WebDir))
