@@ -10,6 +10,7 @@ import (
 	"chattie/internal/ai"
 	"chattie/internal/api"
 	"chattie/internal/config"
+	"chattie/internal/game"
 	"chattie/internal/hub"
 	"chattie/internal/lights"
 	"chattie/internal/repo"
@@ -21,14 +22,15 @@ type Server struct {
 	cfg  config.Config
 }
 
-func New(cfg config.Config, st repo.Store, h *hub.Hub, lt *lights.Lights, bot *ai.Client) *Server {
+func New(cfg config.Config, st repo.Store, h *hub.Hub, lt *lights.Lights, bot *ai.Client, g *game.Game) *Server {
 	mux := http.NewServeMux()
 
 	rest := api.NewREST(st, h)
 	rest.Register(mux)
 
-	wsHandler := api.NewWSHandler(st, h, cfg.AllowedOrigins, lt, bot)
+	wsHandler := api.NewWSHandler(st, h, cfg.AllowedOrigins, lt, bot, g)
 	mux.Handle("GET /ws", wsHandler)
+	mux.Handle("GET /game/ws", game.NewHandler(g, st, cfg.AllowedOrigins))
 
 	fileServer := http.FileServer(http.Dir(cfg.WebDir))
 	mux.Handle("GET /", fileServer)

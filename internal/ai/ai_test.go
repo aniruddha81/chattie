@@ -139,3 +139,52 @@ func sse(w http.ResponseWriter, content string) {
 	}
 	fmt.Fprint(w, "data: [DONE]\n\n")
 }
+
+func TestModeFor(t *testing.T) {
+	cases := map[string]string{
+		"chaos mode!":                 "chaos",
+		"make the game crazy":         "chaos",
+		"shotguns only":               "shotguns",
+		"one shot kills mode please":  "glass",
+		"speed up the game":           "speed",
+		"back to normal mode":         "normal",
+		"what is the speed of light?": "", // no game word
+		"this round was crazy":        "chaos",
+		"how do I play the game":      "",
+		"tell me about chaos theory":  "",
+	}
+	for q, want := range cases {
+		if got := ModeFor(q); got != want {
+			t.Errorf("ModeFor(%q) = %q, want %q", q, got, want)
+		}
+	}
+}
+
+func TestAskReturnsModeAndComment(t *testing.T) {
+	var lastBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		lastBody = nil
+		_ = json.NewDecoder(r.Body).Decode(&lastBody)
+		if fmt.Sprint(lastBody["messages"]) != "" && strings.Contains(fmt.Sprint(lastBody["messages"]), "commentator") {
+			sse(w, `{"line":"\"What a comeback from Nadia!\""}`)
+			return
+		}
+		sse(w, `{"reply":"Shotguns it is.","red":"off","green":"off","mode":"shotguns"}`)
+	}))
+	defer srv.Close()
+
+	c := &Client{URL: srv.URL, Lights: []string{"red", "green"}, Modes: []string{"normal", "shotguns"}}
+	a, err := c.Ask(context.Background(), "make everyone use the big guns", "red=off green=off", nil)
+	if err != nil || a.Mode != "shotguns" {
+		t.Fatalf("Ask mode = %q, err %v", a.Mode, err)
+	}
+	schema := lastBody["response_format"].(map[string]any)["json_schema"].(map[string]any)["schema"].(map[string]any)
+	if enum := schema["properties"].(map[string]any)["mode"].(map[string]any)["enum"]; fmt.Sprint(enum) != "[keep normal shotguns]" {
+		t.Errorf("mode enum = %v", enum)
+	}
+
+	text, err := c.Comment(context.Background(), "Nadia won the round")
+	if err != nil || text != "What a comeback from Nadia!" {
+		t.Fatalf("Comment = %q, %v", text, err)
+	}
+}

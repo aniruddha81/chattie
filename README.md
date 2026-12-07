@@ -141,6 +141,16 @@ Builds for arm64, copies to `~/chattie`, and installs two systemd **user** servi
 `llama.service` (llama-server, `~/models/LFM3-1.7B-QAD-Q4_0.gguf`, port 8081, thinking disabled) and `chattie.service` (port 8080).
 Logs on the Pi: `journalctl -f _SYSTEMD_USER_UNIT=chattie.service` (or `llama.service`).
 
+## Relay Rumble: multiplayer arena game
+
+Open **Play** in the chat header (or `/game.html`) on a phone, turn it sideways, and play: left thumb moves, right thumb aims and shoots, **Dash** dodges. Laptops: WASD, mouse, Space.
+
+- **Server-authoritative**: phones send only their sticks; the Pi simulates the arena 30 times a second (`internal/game`) and sends every player the full state over `/game/ws`. Measured on the Pi 5 with 10 players: 0.03 ms per update of the 33 ms budget, steady 30 updates/s per phone.
+- **Smooth on phones**: other players are drawn ~66 ms in the past between two known states; your own player and bullets are projected forward, so your moves show at once.
+- **Rounds**: 3 minutes, 2 s respawn, spawn protection, pickups (health, shotgun, rapid fire), kill streaks, scoreboard between rounds.
+- **Board**: every kill flashes the red LED, the round winner lights green for 5 s.
+- **Pi-AI**: commentates streaks and round results in the game and the chat; `@ai chaos mode`, `@ai shotguns only`, `@ai one shot kills mode`, `@ai normal mode` switch the rules (Speed rush, Shotguns only, One-shot kills, Chaos).
+
 ## Design notes
 
 - Single process; WAL SQLite with periodic checkpoints (safer on sudden power loss)

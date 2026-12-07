@@ -166,6 +166,9 @@ svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width:
   font-weight: 500;
 }
 .btn:hover { background: var(--hover); }
+a.btn { display: inline-flex; align-items: center; flex-shrink: 0; text-decoration: none; color: var(--text); }
+.btn-primary { background: var(--accent); border-color: transparent; color: var(--accent-text); }
+.btn-primary:hover { background: var(--accent-hover); }
 
 .icon-btn {
   width: 32px; height: 32px;

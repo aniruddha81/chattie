@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"chattie/internal/ai"
+	"chattie/internal/game"
 	"chattie/internal/hub"
 	"chattie/internal/lights"
 	"chattie/internal/model"
@@ -27,11 +28,12 @@ type WSHandler struct {
 	originPatterns []string
 	lights         *lights.Lights
 	bot            *ai.Client // nil when no LLM is configured
+	game           *game.Game // nil when the arena game is not running
 	aiBusy         atomic.Bool
 }
 
-func NewWSHandler(store repo.Store, h *hub.Hub, allowedOrigins []string, lt *lights.Lights, bot *ai.Client) *WSHandler {
-	return &WSHandler{store: store, hub: h, originPatterns: allowedOrigins, lights: lt, bot: bot}
+func NewWSHandler(store repo.Store, h *hub.Hub, allowedOrigins []string, lt *lights.Lights, bot *ai.Client, g *game.Game) *WSHandler {
+	return &WSHandler{store: store, hub: h, originPatterns: allowedOrigins, lights: lt, bot: bot, game: g}
 }
 
 func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -190,6 +192,9 @@ func (h *WSHandler) askAI(roomID, question string) {
 	if want := ai.RuleFor(question); want != nil {
 		h.switchLights(roomID, want, BotID)
 	}
+	if m := ai.ModeFor(question); m != "" {
+		h.setMode(roomID, m)
+	}
 	// One question at a time: the Pi's CPU runs the model, parallel requests would only queue there.
 	if !h.aiBusy.CompareAndSwap(false, true) {
 		h.note(roomID, "Pi-AI is busy answering. Try again in a moment.")
@@ -225,6 +230,9 @@ func (h *WSHandler) askAI(roomID, question string) {
 	if len(a.Lights) > 0 {
 		h.switchLights(roomID, a.Lights, BotID)
 	}
+	if a.Mode != "" {
+		h.setMode(roomID, a.Mode)
+	}
 }
 
 // switchLights flips the relays, then tells every client (all are in the
@@ -253,6 +261,16 @@ func (h *WSHandler) switchLights(roomID string, want map[string]bool, by string)
 			by = "Pi-AI"
 		}
 		h.note(roomID, by+" turned "+strings.Join(done, ", "))
+	}
+}
+
+// setMode switches the arena game and says so in the room, once per real change.
+func (h *WSHandler) setMode(roomID, mode string) {
+	if h.game == nil {
+		return
+	}
+	if label, changed := h.game.SetMode(mode, "Pi-AI"); changed {
+		h.note(roomID, "Pi-AI switched the arena to "+label+" mode")
 	}
 }
 

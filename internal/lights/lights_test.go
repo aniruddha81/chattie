@@ -3,6 +3,7 @@ package lights
 import (
 	"maps"
 	"testing"
+	"time"
 )
 
 func TestCommand(t *testing.T) {
@@ -45,5 +46,24 @@ func TestStatusFake(t *testing.T) {
 	}
 	if err := l.Set("blue", true); err == nil {
 		t.Fatal("expected error for unknown light")
+	}
+}
+
+func TestPulseRestoresStateAfterOverlap(t *testing.T) {
+	l := &Lights{on: map[string]bool{"green": true}, fake: true}
+	l.Pulse("red", 30*time.Millisecond)
+	time.Sleep(10 * time.Millisecond)
+	l.Pulse("red", 30*time.Millisecond) // overlaps the first
+	l.Pulse("green", 10*time.Millisecond)
+	if !l.Get("red") {
+		t.Fatal("red should be on during the pulse")
+	}
+	time.Sleep(25 * time.Millisecond) // first red pulse over, second still running
+	if !l.Get("red") {
+		t.Fatal("red went off while a pulse was still running")
+	}
+	time.Sleep(30 * time.Millisecond)
+	if l.Get("red") || !l.Get("green") {
+		t.Fatalf("after pulses: red=%v (want off), green=%v (want on, as before)", l.Get("red"), l.Get("green"))
 	}
 }

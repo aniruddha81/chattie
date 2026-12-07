@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Names in display order, and the BCM GPIO pin of each relay input.
@@ -17,9 +18,41 @@ var (
 )
 
 type Lights struct {
-	mu   sync.Mutex
-	on   map[string]bool
-	fake bool // no pinctrl (dev PC): only log
+	mu     sync.Mutex
+	on     map[string]bool
+	fake   bool           // no pinctrl (dev PC): only log
+	pulses map[string]int // pulses running per light
+	base   map[string]bool
+}
+
+// Pulse lights a LED for d, then restores the state it had before the first
+// of any overlapping pulses (game effects must not change what users set).
+// shortcut: a user toggle during a pulse is undone when it ends; fine for short flashes.
+func (l *Lights) Pulse(name string, d time.Duration) {
+	l.mu.Lock()
+	if l.pulses == nil {
+		l.pulses, l.base = map[string]int{}, map[string]bool{}
+	}
+	if l.pulses[name] == 0 {
+		l.base[name] = l.on[name]
+	}
+	l.pulses[name]++
+	l.mu.Unlock()
+
+	if err := l.Set(name, true); err != nil {
+		log.Printf("lights: %v", err)
+	}
+	time.AfterFunc(d, func() {
+		l.mu.Lock()
+		l.pulses[name]--
+		last, base := l.pulses[name] == 0, l.base[name]
+		l.mu.Unlock()
+		if last {
+			if err := l.Set(name, base); err != nil {
+				log.Printf("lights: %v", err)
+			}
+		}
+	})
 }
 
 // New switches every relay off so nothing lights up on its own at boot.

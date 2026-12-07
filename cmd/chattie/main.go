@@ -10,6 +10,7 @@ import (
 	"chattie/internal/ai"
 	"chattie/internal/api"
 	"chattie/internal/config"
+	"chattie/internal/game"
 	"chattie/internal/hub"
 	"chattie/internal/lights"
 	"chattie/internal/server"
@@ -60,6 +61,13 @@ func main() {
 	h := hub.New()
 	go h.Run()
 
+	g := game.New()
+	if bot != nil {
+		bot.Modes = game.ModeNames()
+	}
+	wireGame(g, lt, bot, st, h)
+	go g.Run()
+
 	// Periodically flush the WAL (power-loss safety) and refresh planner stats.
 	go func() {
 		t := time.NewTicker(5 * time.Minute)
@@ -74,7 +82,7 @@ func main() {
 		}
 	}()
 
-	srv := server.New(cfg, st, h, lt, bot)
+	srv := server.New(cfg, st, h, lt, bot, g)
 	srv.Start()
 
 	quit := make(chan os.Signal, 1)

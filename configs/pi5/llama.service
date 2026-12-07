@@ -1,10 +1,11 @@
 # systemd *user* unit: the local LLM behind Chattie's @ai bot.
+# -t 3: leave one of the Pi's 4 cores free so the arena game keeps its 30 ticks/s while Pi-AI answers.
 # --reasoning-budget 0: LFM3 is a reasoning model; thinking would eat every token and take ~20s.
 [Unit]
 Description=llama.cpp server for Chattie @ai
 
 [Service]
-ExecStart=%h/llama.cpp/build/bin/llama-server -m %h/models/LFM3-1.7B-QAD-Q4_0.gguf --host 127.0.0.1 --port 8081 -c 4096 -t 4 --reasoning-budget 0
+ExecStart=%h/llama.cpp/build/bin/llama-server -m %h/models/LFM3-1.7B-QAD-Q4_0.gguf --host 127.0.0.1 --port 8081 -c 4096 -t 3 --reasoning-budget 0
 Restart=always
 RestartSec=3
 
