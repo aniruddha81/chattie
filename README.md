@@ -1,6 +1,6 @@
 # Chattie
 
-Self-hosted real-time chat server for LAN use (built for Raspberry Pi 3B). One Go binary, SQLite persistence, and a plain HTML/CSS/JS client — no accounts required.
+Self-hosted, fully offline party box for a Raspberry Pi 5: real-time chat, four relay-switched LEDs, a phone arena game, and an offline AI bot (`PI-AI`). One Go binary, SQLite persistence, and a plain HTML/CSS/JS client — no accounts required. The chat alone also runs on a Pi 3B or any PC.
 
 Open a browser, get a short user ID, and chat in the lobby, group rooms, or DMs.
 
@@ -12,6 +12,9 @@ Open a browser, get a short user ID, and chat in the lobby, group rooms, or DMs.
 - Direct 1:1 threads by user ID
 - Message history persisted in SQLite
 - WebSocket live updates + small REST API for history / profile
+- Four LEDs switched from the chat (`/red`, `/green`, `/blue`, `/yellow`, `/all`) or the header buttons
+- `PI-AI`: offline LLM bot that answers, switches lights, blinks mood rhythms and changes game modes
+- Relay Rumble: multiplayer phone arena game, up to 16 players
 
 ## Stack
 
@@ -26,17 +29,23 @@ Open a browser, get a short user ID, and chat in the lobby, group rooms, or DMs.
 ```
 chattie/
 ├── cmd/
-│   └── chattie/         # main package: wiring + graceful shutdown
+│   ├── chattie/         # main package: wiring + graceful shutdown
+│   └── stress/          # WebSocket load tester
 ├── internal/
 │   ├── config/          # CLI flags -> Config
 │   ├── server/          # HTTP server, CORS, lifecycle
-│   ├── api/             # REST + WebSocket handlers
+│   ├── api/             # REST + WebSocket handlers (light commands, @ai)
 │   ├── hub/             # In-memory broadcast hub
+│   ├── ai/              # Local LLM client (llama-server / Ollama)
+│   ├── lights/          # Relay LEDs via pinctrl, mood rhythms
+│   ├── game/            # Relay Rumble arena simulation + /game/ws
+│   ├── repo/            # Store interfaces + in-memory store for tests
 │   ├── store/           # SQLite store & queries
 │   └── model/           # Shared types
-├── web/                 # Static client (index.html, app.js, style.css)
-├── configs/             # systemd unit for Raspberry Pi
-└── docs/                # project requirements & deployment guide
+├── web/                 # Static client (chat: index.html/app.js, game: game.html/game.js)
+├── configs/             # systemd units (Pi 3B, and Pi 5 chattie + llama)
+├── scripts/             # Pi 5 deploy, offline hotspot setup, stress run
+└── docs/                # Pi 3B deployment guide, wiring guide
 ```
 
 ## Requirements
@@ -62,6 +71,8 @@ Then open [http://localhost:8080](http://localhost:8080).
 | `-db`             | `chat.db` | SQLite database path                                                     |
 | `-web`            | `web`     | Static files directory                                                   |
 | `-allowed-origin` | `*`       | Comma-separated origins allowed for CORS/WebSocket; lock down if exposing beyond the LAN |
+| `-llm-url`        | `http://127.0.0.1:8081` | OpenAI-compatible LLM server for `@ai`; empty disables it |
+| `-llm-model`      | `local`   | Model name sent to the LLM server (llama-server ignores it; Ollama needs one) |
 
 Example:
 
@@ -109,14 +120,15 @@ Copy the binary, `web/`, and `configs/chattie.service` to the Pi, then enable th
 
 ## Pi 5: relay lights + offline AI
 
-On the Pi 5, Chattie also switches two LEDs through a 4-channel relay module and runs an offline AI bot (`PI-AI`) on llama.cpp.
+On the Pi 5, Chattie also switches four LEDs (red, green, blue, yellow) through a 4-channel relay module and runs an offline AI bot (`PI-AI`) on llama.cpp.
 
-In chat (or with the Red / Green buttons in the header):
+In chat (or with the light buttons in the header):
 
 | Type | Does |
 |------|------|
-| `/red`, `/green`, `/all` | Toggle a light (`/all`: everything off if any is on, else all on). `/red on` / `/red off` also work |
+| `/red`, `/green`, `/blue`, `/yellow`, `/all` | Toggle a light (`/all`: everything off if any is on, else all on). `/red on` / `/red off` also work |
 | `@ai it's too dark here` | AI answers and may switch lights (answers in ~5–9 s) |
+| `@ai I'm so sad today` | AI picks a mood and blinks its rhythm on the LEDs for up to 20 s (happy, excited, love, calm, sad, lonely, angry, scared, sleepy, bored) |
 
 ### Wiring (Pi powered off, relay jumper JD-VCC/VCC removed)
 
@@ -127,8 +139,10 @@ In chat (or with the Red / Green buttons in the header):
 | GND | 6 |
 | IN1 (red) | 11 (GPIO17) |
 | IN2 (green) | 13 (GPIO27) |
+| IN3 (blue) | 15 (GPIO22) |
+| IN4 (yellow) | 16 (GPIO23) |
 
-Each LED: Pi pin 4 (5 V) → relay COM (middle screw) → relay NO → 220 Ω → LED long leg; LED short leg → Pi pin 9 (GND). Wire both COMs together.
+Each LED: Pi pin 4 (5 V) → relay COM (middle screw) → relay NO → 220 Ω → LED long leg; LED short leg → Pi pin 9 (GND). Bridge all four COMs together. Step-by-step photo guide: [docs/wiring.html](./docs/wiring.html).
 The module is active-low; Chattie switches every relay off at start and stop. Without `pinctrl` (e.g. on a PC) light commands only update the UI.
 
 ### Deploy
@@ -140,6 +154,25 @@ The module is active-low; Chattie switches every relay off at start and stop. Wi
 Builds for arm64, copies to `~/chattie`, and installs two systemd **user** services that start at boot:
 `llama.service` (llama-server, `~/models/LFM3-1.7B-QAD-Q4_0.gguf`, port 8081, thinking disabled) and `chattie.service` (port 8080).
 Logs on the Pi: `journalctl -f _SYSTEMD_USER_UNIT=chattie.service` (or `llama.service`).
+
+### Offline hotspot
+
+```bash
+sudo bash scripts/pi-offline-setup.sh        # then reboot
+sudo bash scripts/pi-offline-setup.sh undo   # back to normal Wi-Fi
+```
+
+After a reboot the Pi stops joining Wi-Fi networks. It broadcasts the open hotspot `chpi-hotspot` (2.4 GHz), and players open http://10.42.0.1:8080. A laptop on a direct Ethernet cable gets `ssh chpi@10.42.1.1`.
+
+### How many players
+
+| Limit | Number | Where |
+|---|---|---|
+| Arena (hard cap) | 16 players; a 17th sees "arena is full" | `maxPlayers` in `internal/game/game.go` |
+| Pi 5 built-in Wi-Fi hotspot | about 8–10 phones, set by the Wi-Fi chip's firmware (not measured on this Pi) | hardware |
+| Chat | no cap in code | |
+
+In practice the built-in hotspot is the bottleneck, so plan on **about 8–10 phones playing at once**. The game load is small: 10 players measured at 0.03 ms per 33 ms tick. To get all 16 in, connect the Pi by Ethernet to a real Wi-Fi router or access point and have players join that network. Each phone receives roughly 0.1 MB/s of game state.
 
 ## Relay Rumble: multiplayer arena game
 
@@ -159,7 +192,7 @@ Open **Play** in the chat header (or `/game.html`) on a phone, turn it sideways,
 
 ## Docs
 
-- [Project requirements](./docs/PROJECT_REQUIREMENTS.md)
+- [Wiring guide (Pi 5, four LEDs)](./docs/wiring.html)
 - [Pi 3B deployment guide](./docs/RASPBERRY_PI_3B_DEPLOYMENT.md)
 
 ## License
