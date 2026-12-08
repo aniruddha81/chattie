@@ -29,6 +29,7 @@
   const fx = { shake: 0, hurt: 0, hits: [], lastHp: 100, deadBy: '', cam: { x: 1200, y: 800 }, zoom: 1, flashes: [], lights: [], lightning: 0 };
   const parts = [];                     // particles
   const anim = new Map();               // player id -> walk phase, facing, smoothed speed, muzzle
+  const shotAt = new Map();             // player id -> when they last fired, so they face their target while shooting
   let alivePrev = new Map();
   let terrain = null, surfaces = [], fireflies = [];
   let audio = null, noiseBuf = null, jetGain = null, soundOn = true, wakeLock = null;
@@ -55,17 +56,27 @@
   }
 
   // ---------- sizing ----------
+  // A phone held upright plays sideways: the stage is turned 90° so the game is
+  // landscape even when the phone won't rotate the page (iPhone, rotation lock).
+  // Hold it with the top of the phone to the left. W and H are the stage's size.
+  let turned = false;
   function resize() {
     DPR = Math.min(window.devicePixelRatio || 1, 2);
-    W = window.innerWidth;
-    H = window.innerHeight;
+    const vw = window.innerWidth, vh = window.innerHeight;
+    turned = playing && vh > vw && matchMedia('(pointer: coarse)').matches;
+    W = turned ? vh : vw;
+    H = turned ? vw : vh;
+    const st = $('stage').style;
+    st.cssText = turned ? `inset:auto;top:0;left:0;width:${W}px;height:${H}px;transform-origin:0 0;transform:translateX(${vw}px) rotate(90deg)` : '';
     canvas.width = Math.round(W * DPR);
     canvas.height = Math.round(H * DPR);
     layoutMinimap();
   }
+  // screen point -> stage point (undoes the 90° turn)
+  const toStage = (x, y) => (turned ? { x: y, y: H - x } : { x, y });
   function layoutMinimap() {
-    const el = $('hud').firstElementChild;
-    if (el && el.offsetParent) mmTop = el.getBoundingClientRect().bottom + 8;
+    const hud = $('hud'), el = hud.firstElementChild;
+    if (el && el.offsetParent) mmTop = parseFloat(getComputedStyle(hud).top) + el.offsetTop + el.offsetHeight + 8; // stage units, not screen: works turned too
   }
   window.addEventListener('resize', resize);
   resize();
@@ -108,7 +119,7 @@
     try {
       await document.documentElement.requestFullscreen?.({ navigationUI: 'hide' });
       await screen.orientation?.lock?.('landscape');
-    } catch { /* not every phone allows it; the rotate hint covers the rest */ }
+    } catch { /* not every phone allows it; resize() turns the stage instead */ }
     try { wakeLock = await navigator.wakeLock?.request('screen'); } catch { /* optional */ }
     $('start').classList.add('hidden');
     $('hud').classList.remove('hidden');
@@ -116,7 +127,7 @@
     canvas.style.cursor = 'none';
     document.body.classList.add('playing');
     playing = true;
-    layoutMinimap();
+    resize(); // turns the stage if the phone is still upright
     connect();
   });
 
@@ -168,7 +179,7 @@
     let shots = 0;
     for (const p of s.p) {
       if (alivePrev.get(p.id) && !p.al) deathBurst(p);
-      if (p.f && p.al) shotFx(p, shots++ < 4);
+      if (p.f && p.al) { shotFx(p, shots++ < 4); shotAt.set(p.id, s.at); }
       seen.set(p.id, p.al);
     }
     alivePrev = seen;
@@ -355,9 +366,10 @@
   canvas.addEventListener('touchstart', (e) => {
     e.preventDefault();
     for (const t of e.changedTouches) {
-      const kind = t.clientX < W / 2 ? 'move' : 'aim';
+      const { x, y } = toStage(t.clientX, t.clientY);
+      const kind = x < W / 2 ? 'move' : 'aim';
       if ([...sticks.values()].some((s) => s.kind === kind)) continue;
-      sticks.set(t.identifier, { kind, ox: t.clientX, oy: t.clientY, x: t.clientX, y: t.clientY });
+      sticks.set(t.identifier, { kind, ox: x, oy: y, x, y });
     }
     updateSticks();
   }, { passive: false });
@@ -365,7 +377,7 @@
     e.preventDefault();
     for (const t of e.changedTouches) {
       const s = sticks.get(t.identifier);
-      if (s) { s.x = t.clientX; s.y = t.clientY; }
+      if (s) ({ x: s.x, y: s.y } = toStage(t.clientX, t.clientY));
     }
     updateSticks();
   }, { passive: false });
@@ -403,9 +415,9 @@
     updateKeys();
   });
   window.addEventListener('keyup', (e) => { keys.delete(e.code); updateKeys(); });
-  canvas.addEventListener('mousemove', (e) => { mouse = { x: e.clientX, y: e.clientY, down: mouse ? mouse.down : false }; });
+  canvas.addEventListener('mousemove', (e) => { mouse = { ...toStage(e.clientX, e.clientY), down: mouse ? mouse.down : false }; });
   canvas.addEventListener('mousedown', (e) => {
-    if (e.button === 0) mouse = { x: e.clientX, y: e.clientY, down: true };
+    if (e.button === 0) mouse = { ...toStage(e.clientX, e.clientY), down: true };
     if (e.button === 2) input.nade = true;
   });
   window.addEventListener('mouseup', (e) => { if (mouse && e.button === 0) mouse.down = false; });
@@ -921,7 +933,8 @@
   // ---------- characters ----------
   function drawSoldier(p, st) {
     const face = st.face;
-    const am = Math.atan2(Math.sin(p.a), Math.abs(Math.cos(p.a)));
+    // the gun follows the aim on the side you face; running away from your old aim, it is carried low and forward
+    const am = st.shooting || (Math.cos(p.a) >= 0 ? 1 : -1) === face ? Math.atan2(Math.sin(p.a), Math.abs(Math.cos(p.a))) : 0.35;
     const uni = 'hsl(' + p.h + ' 38% 42%)', dark = 'hsl(' + p.h + ' 38% 27%)', skin = SKIN[p.h % SKIN.length];
     ctx.save();
     ctx.translate(p.x, p.y);
@@ -961,17 +974,30 @@
     ctx.fillStyle = 'rgba(0,0,0,0.18)';
     rr(ctx, 2, -9, 4, 5, 1); ctx.fill();
 
-    // head, helmet and goggles
+    // head and face, drawn facing +x (the scale above mirrors it)
     ctx.fillStyle = skin;
     ctx.beginPath(); ctx.arc(1, -21, 7.5, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(8.4, -17.6, 1.6, 0, Math.PI * 2); ctx.fill(); // nose
+    if ((performance.now() + p.h * 37) % 3800 < 130) { // blink
+      ctx.strokeStyle = '#2a1d17'; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(4, -18.6); ctx.lineTo(7.4, -18.6); ctx.stroke();
+    } else {
+      ctx.fillStyle = '#fff';
+      ctx.beginPath(); ctx.ellipse(5.7, -18.6, 2.1, 1.8, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#1e1a17';
+      ctx.beginPath(); ctx.arc(6.5, -18.5, 1.1, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.strokeStyle = 'rgba(70,30,20,0.85)'; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(4.4, -15.1); ctx.quadraticCurveTo(6, st.shooting ? -15.6 : -14.5, 7.4, -15.3); ctx.stroke(); // grit teeth when shooting
+    // helmet, goggles pushed up on it
     ctx.fillStyle = dark;
     ctx.beginPath(); ctx.arc(0, -22, 9, Math.PI, 0); ctx.lineTo(11, -21); ctx.lineTo(-9, -21); ctx.closePath(); ctx.fill();
     ctx.fillStyle = 'rgba(255,255,255,0.18)';
     ctx.beginPath(); ctx.arc(-2, -26, 3, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#1d2b33';
-    rr(ctx, 3, -21, 7, 4, 1.8); ctx.fill();
+    rr(ctx, 1.5, -28, 7.5, 3.6, 1.6); ctx.fill();
     ctx.fillStyle = 'rgba(160,220,255,0.9)';
-    ctx.fillRect(7, -20.3, 1.8, 1.4);
+    ctx.fillRect(6.2, -27.2, 1.8, 1.4);
 
     // arm and gun follow the aim
     ctx.save();
@@ -1168,7 +1194,10 @@
         st.vy = mix(st.vy, (p.y - st.y) / dt, 0.3);
       }
       st.x = p.x; st.y = p.y;
-      st.face = Math.cos(p.a) >= 0 ? 1 : -1;
+      // face where you walk or fly; while shooting, face the target (the server keeps the last aim forever, so aim alone froze the facing)
+      st.shooting = now - (shotAt.get(p.id) ?? -1e9) < 600 || (p === mine && input.fire);
+      if (st.shooting) st.face = Math.cos(p.a) >= 0 ? 1 : -1;
+      else if (Math.abs(st.vx) > 25) st.face = st.vx > 0 ? 1 : -1;
       st.ground = !p.j && Math.abs(st.vy) < 40;
       st.phase += Math.abs(st.vx) * dt * 0.07;
       anim.set(p.id, st);
