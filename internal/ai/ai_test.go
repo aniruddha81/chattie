@@ -85,10 +85,7 @@ func TestAskRuleOverridesModel(t *testing.T) {
 }
 
 func TestRuleFor(t *testing.T) {
-	allOn := map[string]bool{"red": true, "green": true}
-	allOff := map[string]bool{"red": false, "green": false}
-	red := map[string]bool{"red": true, "green": false}
-	green := map[string]bool{"red": false, "green": true}
+	allOn, allOff, red, green := only("red", "green", "blue", "yellow"), only(), only("red"), only("green")
 	cases := []struct {
 		q    string
 		want map[string]bool
@@ -186,5 +183,57 @@ func TestAskReturnsModeAndComment(t *testing.T) {
 	text, err := c.Comment(context.Background(), "Nadia won the round")
 	if err != nil || text != "What a comeback from Nadia!" {
 		t.Fatalf("Comment = %q, %v", text, err)
+	}
+}
+
+func TestMoodFor(t *testing.T) {
+	cases := map[string]string{
+		"I'm so happy today":        "happy",
+		"feeling really ANGRY":      "angry",
+		"I'm tired":                 "sleepy",
+		"time to go to sleep":       "", // sleep is the lights-off rule, not sleepy
+		"what is a madrasa?":        "", // whole words only
+		"I can't wait for friday":   "excited",
+		"I want to punch something": "angry",
+	}
+	for q, want := range cases {
+		if got := MoodFor(q); got != want {
+			t.Errorf("MoodFor(%q) = %q, want %q", q, got, want)
+		}
+	}
+}
+
+func TestAskReturnsMood(t *testing.T) {
+	var schema string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			ResponseFormat struct {
+				JSONSchema struct{ Schema json.RawMessage } `json:"json_schema"`
+			} `json:"response_format"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		schema = string(req.ResponseFormat.JSONSchema.Schema)
+		sse(w, `{"reply":"Big hug.","red":"off","green":"off","mood":"sad"}`)
+	}))
+	defer srv.Close()
+
+	c := &Client{URL: srv.URL, Lights: []string{"red", "green"}, Moods: []string{"happy", "sad"}}
+	a, err := c.Ask(context.Background(), "my exam went badly", "red=off green=off", nil)
+	if err != nil || a.Mood != "sad" {
+		t.Fatalf("mood %q, err %v", a.Mood, err)
+	}
+	if !strings.Contains(schema, `"mood":{"type":"string","enum":["none","happy","sad"]}`) {
+		t.Errorf("schema %s", schema)
+	}
+}
+
+func TestNegationLeavesItToTheModel(t *testing.T) {
+	for _, q := range []string{"I'm not happy", "not feeling happy", "I don't feel sad", "please don't stop"} {
+		if m, r := MoodFor(q), RuleFor(q); m != "" || r != nil {
+			t.Errorf("%q: mood %q, lights %v, want neither", q, m, r)
+		}
+	}
+	if m := MoodFor("not sad, I'm happy"); m != "happy" {
+		t.Errorf("a later un-negated mood should still count, got %q", m)
 	}
 }

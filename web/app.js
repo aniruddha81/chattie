@@ -42,6 +42,8 @@
   var COMMANDS = [
     { cmd: '/red', light: 'red' },
     { cmd: '/green', light: 'green' },
+    { cmd: '/blue', light: 'blue' },
+    { cmd: '/yellow', light: 'yellow' },
     { cmd: '/all' },
     { cmd: '@ai', ai: true, desc: 'Ask Pi-AI anything; it can switch the lights too' },
   ];
@@ -573,7 +575,7 @@
       } else {
         // one dot per light this command touches, lit if that light is on now
         icon.className = 'suggest-icon';
-        (c.light ? [c.light] : ['red', 'green']).forEach(function (name) {
+        (c.light ? [c.light] : ['red', 'green', 'blue', 'yellow']).forEach(function (name) {
           var dot = document.createElement('span');
           dot.className = 'light-dot' + (lightState[name] ? ' on' : '');
           dot.dataset.light = name;

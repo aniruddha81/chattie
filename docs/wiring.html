@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chattie LED Wiring</title>
+<meta name="claude:search" content="A wiring guide for connecting four LEDs to a Raspberry Pi 5 through a 4-channel relay module and a breadboard. Colour-coded wires are drawn over a photo of the real boards, landing on the exact header pins, relay pins, screw terminals and breadboard holes. It also has a GPIO pin map, a wire-by-wire list with jumper types, a tickable build checklist and a troubleshooting table. Similar to a maker kit instruction card or a Fritzing breadboard diagram.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a maker-kit instruction card, exact and calm
+   IDEA the printed wiring card that ships in an electronics kit, drawn over a photo of your own parts
+   PICTURE a photo of the real Pi 5, relay module and breadboard, every wire drawn onto the exact pin
+   COLOUR white ground, ink, the parts' own colours from the photo, wire colours by job
+   TYPE IBM Plex Sans for everything, Plex Mono only for pin names
+   LAYOUT title and one-line rule, photo diagram full width, then pin map beside wire list, checklist, tests; phone stacks */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1115);--ink:light-dark(#15171c,#eceef2);--soft:light-dark(#5b6170,#a3a9b8);--line:light-dark(#e3e5ea,#2a2f3a);--panel:light-dark(#f6f7f9,#171a21);--gnd:light-dark(#20242c,#d6d9df);--accent:#1d5fa8;--warn:light-dark(#b42318,#f87171)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,5vw,46px);line-height:1.05;letter-spacing:-.02em;margin:0 0 10px;text-wrap:balance}
+h2{font-size:22px;line-height:1.2;margin:0 0 12px;letter-spacing:-.01em}
+p{margin:0 0 12px;max-width:70ch}
+.lead{font-size:17px;color:var(--soft)}
+.rule{display:inline-flex;gap:8px;align-items:center;padding:8px 12px;border-radius:8px;background:color-mix(in srgb,var(--warn) 12%,transparent);color:var(--warn);font-weight:600;font-size:15px}
+figure{margin:20px 0 0}
+.diagram{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:#4f5d66}
+.diagram svg{display:block;width:100%;min-width:900px;height:auto}
+figcaption{font-size:14px;color:var(--soft);margin-top:10px;max-width:none}
+svg text{font-family:"IBM Plex Sans",system-ui,sans-serif}
+.legend{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:14px;font-size:14px}
+.legend span{display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+.legend i{display:inline-block;width:26px;height:5px;border-radius:3px;outline:1px solid var(--line)}
+.grid{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:clamp(20px,4vw,48px);align-items:start}
+.card{border:1px solid var(--line);border-radius:12px;padding:16px;background:var(--panel)}
+.card svg{display:block;width:100%;height:auto}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-size:13px;font-weight:600;color:var(--soft);padding:8px 10px;border-bottom:1px solid var(--line)}
+td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+code,.mono{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.92em;white-space:nowrap}
+.tag{display:inline-block;padding:1px 7px;border-radius:5px;border:1px solid var(--line);font-weight:600;font-size:13px;white-space:nowrap}
+.sw{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;outline:1px solid var(--line)}
+ol.steps{list-style:none;padding:0;margin:0;display:grid;gap:8px}
+.steps label{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border:1px solid var(--line);border-radius:10px;cursor:pointer;background:var(--bg)}
+.steps input{width:22px;height:22px;flex:none;margin:2px 0 0;accent-color:var(--accent)}
+.steps input:checked+span{color:var(--soft);text-decoration:line-through}
+.steps b{font-weight:600}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:clamp(20px,4vw,48px)}
+.ok{color:light-dark(#15803d,#4ade80);font-weight:600}
+.bad{color:var(--warn);font-weight:600}
+ul.check{margin:0;padding-left:20px}
+ul.check li{margin-bottom:6px}
+.parts{display:flex;flex-wrap:wrap;gap:8px}
+.parts span{padding:6px 10px;border:1px solid var(--line);border-radius:8px;font-size:14px;background:var(--bg)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.hint{display:none;font-size:14px;color:var(--soft);margin:0 0 8px}
+@media(max-width:900px){.hint{display:block}}
+@media(max-width:760px){.grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:6.5em}.stack td::before{content:attr(data-l);float:inline-start;width:6em;margin-inline-start:-6.5em;color:var(--soft);font-size:12px}}
+</style>
+</head>
+<body>
+<section class="band"><div class="wrap">
+  <h1>Chattie LED wiring</h1>
+  <p class="lead">Four LEDs, each switched by one relay. GPIO17 drives red, GPIO27 green, GPIO22 blue and GPIO23 yellow; <code>/red</code> … <code>/yellow</code>, Pi-AI's mood rhythms and the game all use them.</p>
+  <p class="lead">Already have red and green working? Add only the new parts: IN3 → pin 15, IN4 → pin 16, the K2 → K3 → K4 COM bridges, the K3 and K4 NO wires, and the blue and yellow LEDs on rows 10–19.</p>
+  <span class="rule">Unplug the Pi before wiring, and remove the yellow JD-VCC jumper.</span>
+
+  <figure>
+    <p class="hint">Swipe the photo sideways to see the relay and breadboard.</p>
+    <div class="diagram">
+      <svg viewBox="50 700 1480 750" role="img" aria-label="Photo of your Raspberry Pi 5, relay module and breadboard with the wires drawn on. Pi pins 1, 2, 6, 11, 13, 15 and 16 go to relay VCC, JD-VCC, GND, IN1, IN2, IN3 and IN4. Pi pin 4 feeds 5 volts to the K1 middle screw, bridged on to the K2, K3 and K4 middle screws. Each relay's bottom screw goes to the breadboard, through a 220 ohm resistor to an LED whose short leg sits in the blue minus rail, which returns to Pi pin 9.">
+        <image href="board-photo.jpg" x="50" y="700" width="1480" height="750"/>
+        <g id="wires-photo" fill="none" stroke-linecap="round" stroke-linejoin="round"></g>
+        <g id="parts-photo"></g>
+        <g id="labels-photo" font-size="17" font-weight="600" fill="#fff" style="paint-order:stroke;stroke:#0b0d12;stroke-width:5px;stroke-linejoin:round"></g>
+      </svg>
+    </div>
+    <figcaption>Your own boards, as in the photo: Pi with its USB ports facing down, relay terminals on the right. The printed switch symbol beside each relay shows the blade resting on the <b>top</b> screw, so top is NC, middle is COM and <b>bottom is NO</b>. If an LED is on while its button says off, step 9 fixes it.</figcaption>
+    <div class="legend">
+      <span><i style="background:#f59e0b"></i>3.3 V (logic)</span>
+      <span><i style="background:#dc2626"></i>5 V (relay coils, LED power)</span>
+      <span><i style="background:#16181d"></i>Ground</span>
+      <span><i style="background:#2563eb"></i>GPIO17 → IN1 (red)</span>
+      <span><i style="background:#0d9488"></i>GPIO27 → IN2 (green)</span>
+      <span><i style="background:#7c3aed"></i>GPIO22 → IN3 (blue)</span>
+      <span><i style="background:#c026d3"></i>GPIO23 → IN4 (yellow)</span>
+      <span><i style="background:#e11d48"></i>K1 NO → red LED</span>
+      <span><i style="background:#22c55e"></i>K2 NO → green LED</span>
+      <span><i style="background:#0ea5e9"></i>K3 NO → blue LED</span>
+      <span><i style="background:#eab308"></i>K4 NO → yellow LED</span>
+    </div>
+  </figure>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap grid">
+  <div>
+    <h2>Where the pins are</h2>
+    <div class="card">
+      <svg viewBox="0 0 300 426" role="img" aria-label="Pi header pins 1 to 16. Pin 1 is in the inner row at the end away from the USB ports. Used pins: 1, 2, 4, 6, 9, 11, 13, 15, 16.">
+        <text x="140" y="18" fill="currentColor" font-size="12" text-anchor="middle">this end: away from USB ports</text>
+        <line x1="190" y1="30" x2="190" y2="400" stroke="var(--line)" stroke-width="2" stroke-dasharray="4 4"/>
+        <text x="198" y="416" fill="var(--soft)" font-size="11">board edge</text>
+        <g id="header"></g>
+        <text x="140" y="416" fill="var(--soft)" font-size="11" text-anchor="end">… to pin 40</text>
+      </svg>
+    </div>
+    <p style="font-size:14px;color:var(--soft);margin-top:10px">With the board as in the photo, pin 1 is the top-left pin of the header. Odd pins are the inner row, even pins the edge row.</p>
+  </div>
+  <div>
+    <h2>Every wire</h2>
+    <div class="scroll">
+      <table class="stack">
+        <thead><tr><th>From</th><th>To</th><th>Wire</th><th>Job</th></tr></thead>
+        <tbody id="wires"></tbody>
+      </table>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap two">
+  <div>
+    <h2>Build it, step by step</h2>
+    <ol class="steps" id="steps"></ol>
+  </div>
+  <div>
+    <h2>Before you plug in power</h2>
+    <ul class="check">
+      <li><b>No wire from 5 V (pin 2 or 4) touches pin 11, 13, 15 or 16.</b> This is the one mistake that can damage the Pi.</li>
+      <li>Each resistor's two legs sit in <b>different</b> rows.</li>
+      <li>Each LED's long leg (+) faces the resistor; the short leg (−) is in the blue rail.</li>
+      <li>The yellow jumper is off.</li>
+    </ul>
+    <h2 style="margin-top:28px">Test and fix</h2>
+    <p>Power on, wait a minute, join the <b>chpi-hotspot</b> Wi-Fi, open <span class="mono">http://10.42.0.1:8080</span> and press <b>Red</b>, <b>Green</b>, <b>Blue</b>, then <b>Yellow</b>.</p>
+    <div class="scroll">
+      <table class="stack">
+        <thead><tr><th>You see</th><th>Do this</th></tr></thead>
+        <tbody id="tests"></tbody>
+      </table>
+    </div>
+    <h2 style="margin-top:28px">Parts</h2>
+    <div class="parts">
+      <span>Raspberry Pi 5 + 27 W supply</span><span>4-channel relay module</span><span>1 red, 1 green, 1 blue, 1 yellow LED</span><span>4 × 220 Ω (red-red-brown-gold)</span><span>Breadboard</span><span>7 F–F wires</span><span>2 F–M wires</span><span>7 M–M wires</span><span>Small flat screwdriver</span>
+    </div>
+  </div>
+</div></section>
+
+<script>
+{
+  const put = (id, html) => { document.getElementById(id).innerHTML = html; };
+
+  // ---- Photo overlay: every coordinate is a pixel in the original photo ----
+  // Pi header: odd pins x=490, even x=512, row r at y = 783 + 20r (pin 1 top-left)
+  // Relay header: x=617, GND 1190, IN1 1210, IN2 1229, VCC 1287. JD-VCC jumper pin 702,1342
+  // IN3 1248, IN4 1268 (between IN2 and VCC)
+  // Screws x=955: K1 NC 830 / COM 870 / NO 908, K2 NC 948 / COM 988 / NO 1027
+  // Lower block x=962: K3 NC 1083 / COM 1125 / NO 1164, K4 NC 1203 / COM 1243 / NO 1282
+  // Breadboard: row n at y = 792 + 19.45(n-1); column a ≈ 1188, c ≈ 1227 (+ slight drift down the board); − rail ≈ 1137
+  const W = [
+    ['#f59e0b', 'M490 783V763H550V1291H617'],          // pin 1 3.3V → VCC
+    ['#dc2626', 'M512 783H541V1385H702V1342'],          // pin 2 5V → JD-VCC
+    ['#16181d', 'M512 823H577V1190H617'],               // pin 6 GND → GND
+    ['#2563eb', 'M490 883H568V1210H617'],               // pin 11 GPIO17 → IN1
+    ['#0d9488', 'M490 903H559V1229H617'],               // pin 13 GPIO27 → IN2
+    ['#7c3aed', 'M490 923V933H606V1248H617'],           // pin 15 GPIO22 → IN3 (dips below pin 16 first)
+    ['#c026d3', 'M512 923H597V1268H617'],               // pin 16 GPIO23 → IN4
+    ['#dc2626', 'M512 803H1020V870H958'],               // pin 4 5V → K1 COM
+    ['#dc2626', 'M958 878H996V988H958'],                // K1 COM → K2 COM bridge
+    ['#e11d48', 'M958 908H1045V870H1189'],              // K1 NO → row 5
+    ['#22c55e', 'M958 1027H1060V1162H1195'],            // K2 NO → row 20
+    ['#dc2626', 'M958 996H1004V1125H962'],              // K2 COM → K3 COM bridge
+    ['#dc2626', 'M962 1133H1012V1243H962'],             // K3 COM → K4 COM bridge
+    ['#0ea5e9', 'M962 1164V1174H1036V967H1192'],        // K3 NO → row 10 (dips below the green wire's turn)
+    ['#eab308', 'M962 1282H1072V1064H1193'],            // K4 NO → row 15
+    ['#16181d', 'M1143 1298V1405H588V863H490'],         // − rail → pin 9 GND
+  ];
+  put('wires-photo', W.map(([c, d]) =>
+    `<path d="${d}" stroke="rgba(255,255,255,.9)" stroke-width="10"/><path d="${d}" stroke="${c}" stroke-width="6"/>`).join(''));
+
+  const ends = [[490,783],[512,783],[512,803],[512,823],[490,863],[490,883],[490,903],
+    [617,1190],[617,1210],[617,1229],[617,1291],[702,1342],[955,870],[955,908],[955,988],[955,1027],
+    [1189,870],[1195,1162],[1143,1298],
+    [490,923],[512,923],[617,1248],[617,1268],[962,1125],[962,1164],[962,1243],[962,1282],[1192,967],[1193,1064]];
+  const ring = ([x, y]) => `<circle cx="${x}" cy="${y}" r="7" fill="#fde047" stroke="#0b0d12" stroke-width="2.5"/>`;
+
+  const resistor = (x, y1, y2) => {
+    const m = (y1 + y2) / 2;
+    return `<line x1="${x}" y1="${y1}" x2="${x}" y2="${y2}" stroke="#d9dde3" stroke-width="4"/>
+      <rect x="${x-9}" y="${m-20}" width="18" height="40" rx="7" fill="#e8cfa1" stroke="#7a6237" stroke-width="1.5"/>
+      ${['#c0262d','#c0262d','#7a4a1c','#c9a227'].map((c, i) => `<rect x="${x-9}" y="${m-13+i*8}" width="18" height="4" fill="${c}"/>`).join('')}
+      <circle cx="${x}" cy="${y1}" r="5" fill="#0b0d12"/><circle cx="${x}" cy="${y2}" r="5" fill="#0b0d12"/>`;
+  };
+  // LED lies across: long leg in column a, short leg in the − rail
+  const led = (xa, xr, y, fill) => {
+    const xm = (xa + xr) / 2;
+    return `<line x1="${xr}" y1="${y}" x2="${xa}" y2="${y}" stroke="#d9dde3" stroke-width="4"/>
+      <circle cx="${xm}" cy="${y}" r="14" fill="${fill}" stroke="#0b0d12" stroke-width="2.5"/>
+      <circle cx="${xm-5}" cy="${y-5}" r="4" fill="rgba(255,255,255,.6)"/>
+      <circle cx="${xa}" cy="${y}" r="5" fill="#0b0d12"/><circle cx="${xr}" cy="${y}" r="5" fill="#0b0d12"/>`;
+  };
+  put('parts-photo',
+    resistor(1229, 870, 948) + resistor(1234, 1162, 1239) +
+    led(1191, 1137, 948, '#ef4444') + led(1196, 1142, 1239, '#22c55e') +
+    resistor(1231, 967, 1046) + resistor(1232, 1064, 1142) +
+    led(1192, 1139, 1046, '#3b82f6') + led(1193, 1140, 1142, '#facc15') +
+    ends.map(ring).join(''));
+
+  const L = [
+    // Pi pins, left of the header
+    [476, 789, 'end', 'Pin 1 · 3.3V   Pin 2 · 5V'],
+    [476, 809, 'end', 'Pin 4 · 5V'],
+    [476, 829, 'end', 'Pin 6 · GND'],
+    [476, 869, 'end', 'Pin 9 · GND'],
+    [476, 889, 'end', 'Pin 11 · GPIO17'],
+    [476, 909, 'end', 'Pin 13 · GPIO27'],
+    [476, 929, 'end', 'Pin 15 · GPIO22   Pin 16 · GPIO23'],
+    // Relay header, right of the pins
+    [634, 1196, 'start', 'GND'],
+    [634, 1216, 'start', 'IN1 · red'],
+    [634, 1235, 'start', 'IN2 · green'],
+    [634, 1254, 'start', 'IN3 · blue'],
+    [634, 1274, 'start', 'IN4 · yellow'],
+    [634, 1297, 'start', 'VCC'],
+    [714, 1336, 'start', 'JD-VCC (yellow jumper off)'],
+    // Screws, left of the terminal block
+    [934, 836, 'end', 'K1 NC'], [934, 876, 'end', 'K1 COM'], [934, 914, 'end', 'K1 NO'],
+    [934, 954, 'end', 'K2 NC'], [934, 994, 'end', 'K2 COM'], [934, 1033, 'end', 'K2 NO'],
+    [940, 1089, 'end', 'K3 NC'], [940, 1131, 'end', 'K3 COM'], [940, 1170, 'end', 'K3 NO'],
+    [940, 1209, 'end', 'K4 NC'], [940, 1249, 'end', 'K4 COM'], [940, 1288, 'end', 'K4 NO'],
+    // Breadboard, right of column e
+    [1282, 876, 'start', 'row 5'],
+    [1282, 915, 'start', '220 Ω'],
+    [1282, 954, 'start', 'row 9 · red LED'],
+    [1282, 984, 'start', 'row 10'],
+    [1282, 1046, 'start', 'row 14 · blue LED'],
+    [1282, 1074, 'start', 'row 15'],
+    [1282, 1136, 'start', 'row 19 · yellow LED'],
+    [1282, 1172, 'start', 'row 20'],
+    [1282, 1207, 'start', '220 Ω'],
+    [1282, 1245, 'start', 'row 24 · green LED'],
+    [1156, 1330, 'start', '− rail'],
+  ];
+  put('labels-photo', L.map(([x, y, a, t]) => `<text x="${x}" y="${y}" text-anchor="${a}">${t}</text>`).join(''));
+
+  // Header map: pins 1–16, odd inner row x=140, even edge row x=190
+  const used = { 1: ['3.3V', '#f59e0b'], 2: ['5V', '#dc2626'], 4: ['5V', '#dc2626'], 6: ['GND', 'var(--gnd)'], 9: ['GND', 'var(--gnd)'], 11: ['GPIO17', '#2563eb'], 13: ['GPIO27', '#0d9488'], 15: ['GPIO22', '#7c3aed'], 16: ['GPIO23', '#c026d3'] };
+  let h = '';
+  for (let r = 0; r < 8; r++) {
+    const y = 48 + r * 46;
+    for (const [pin, x, side] of [[2 * r + 1, 140, -1], [2 * r + 2, 190, 1]]) {
+      const u = used[pin];
+      h += `<circle cx="${x}" cy="${y}" r="${u ? 11 : 8}" fill="${u ? u[1] : 'var(--line)'}"/>`;
+      h += `<text x="${x + side * 20}" y="${y + 5}" font-size="13" font-weight="${u ? 700 : 400}" fill="${u ? 'currentColor' : 'var(--soft)'}" text-anchor="${side < 0 ? 'end' : 'start'}">${pin}${u ? ' · ' + u[0] : ''}</text>`;
+    }
+  }
+  put('header', h);
+
+  // Wire list
+  const wires = [
+    ['Relay VCC', 'Pi pin 1 (3.3 V)', 'F–F', 'Powers the relay inputs at Pi logic level', '#f59e0b'],
+    ['Relay JD-VCC (jumper pin)', 'Pi pin 2 (5 V)', 'F–F', 'Powers the relay coils', '#dc2626'],
+    ['Relay GND', 'Pi pin 6 (GND)', 'F–F', 'Common ground', '#16181d'],
+    ['Relay IN1', 'Pi pin 11 (GPIO17)', 'F–F', 'Switches K1, the red LED', '#2563eb'],
+    ['Relay IN2', 'Pi pin 13 (GPIO27)', 'F–F', 'Switches K2, the green LED', '#0d9488'],
+    ['Relay IN3', 'Pi pin 15 (GPIO22)', 'F–F', 'Switches K3, the blue LED', '#7c3aed'],
+    ['Relay IN4', 'Pi pin 16 (GPIO23)', 'F–F', 'Switches K4, the yellow LED', '#c026d3'],
+    ['Pi pin 4 (5 V)', 'K1 COM (middle screw)', 'F–M', 'LED power into the relay contacts', '#dc2626'],
+    ['K1 COM', 'K2 COM', 'M–M', 'Shares that 5 V with K2', '#dc2626'],
+    ['K2 COM', 'K3 COM', 'M–M', 'Passes it on to K3', '#dc2626'],
+    ['K3 COM', 'K4 COM', 'M–M', 'And on to K4', '#dc2626'],
+    ['K1 NO (bottom screw)', 'Breadboard a5', 'M–M', 'To red LED resistor', '#e11d48'],
+    ['K2 NO (bottom screw)', 'Breadboard a20', 'M–M', 'To green LED resistor', '#22c55e'],
+    ['K3 NO (bottom screw)', 'Breadboard a10', 'M–M', 'To blue LED resistor', '#0ea5e9'],
+    ['K4 NO (bottom screw)', 'Breadboard a15', 'M–M', 'To yellow LED resistor', '#eab308'],
+    ['Blue − rail', 'Pi pin 9 (GND)', 'F–M', 'LED current back to the Pi', '#16181d'],
+  ];
+  put('wires', wires.map(([f, t, w, j, c]) =>
+    `<tr><td data-l="From"><span class="sw" style="background:${c}"></span>${f}</td><td data-l="To">${t}</td><td data-l="Wire"><span class="tag">${w}</span></td><td data-l="Job">${j}</td></tr>`).join(''));
+
+  // Steps, ticks remembered on this device only
+  const steps = [
+    '<b>Shut down</b> with <code>sudo shutdown now</code>, wait for the green light to stop, unplug power.',
+    '<b>Pull off the yellow jumper</b> on the relay module. Two pins appear: VCC (left) and JD-VCC (right).',
+    '<b>Seven F–F wires</b>: relay VCC → pin 1, JD-VCC → pin 2, GND → pin 6, IN1 → pin 11, IN2 → pin 13, IN3 → pin 15, IN4 → pin 16. Pin 15 is the next inner pin after 13; pin 16 sits beside it on the edge row.',
+    '<b>F–M</b> from Pi pin 4 into the K1 <b>middle</b> screw (COM). Loosen, insert the male end, tighten.',
+    '<b>M–M bridges</b> from K1 COM to K2 COM, K2 COM to K3 COM, and K3 COM to K4 COM. Two wire ends fit under one screw.',
+    '<b>M–M</b> from each relay\'s <b>bottom</b> screw (NO): K1 → a5, K2 → a20, K3 → a10, K4 → a15.',
+    '<b>220 Ω</b> from c5 to c9, c20 to c24, c10 to c14 and c15 to c19. LED long legs: red a9, green a24, blue a14, yellow a19; all short legs in the blue − rail.',
+    '<b>F–M</b> from the blue − rail to Pi pin 9. Run the safety check, then plug the Pi in.',
+    '<b>Test</b> with the Red, Green, Blue and Yellow buttons. An LED that is on while its button shows off is on NC: move that wire to the top screw.',
+  ];
+  const key = (i) => 'chattie-wiring-step-' + i;
+  const read = (i) => { try { return localStorage.getItem(key(i)) === '1'; } catch { return false; } };
+  put('steps', steps.map((s, i) => `<li><label><input type="checkbox" id="step${i + 1}" ${read(i) ? 'checked' : ''}><span>${i + 1}. ${s}</span></label></li>`).join(''));
+  document.getElementById('steps').addEventListener('change', (e) => {
+    const i = Number(e.target.id.replace('step', '')) - 1;
+    try { localStorage.setItem(key(i), e.target.checked ? '1' : '0'); } catch { /* storage may be off */ }
+  });
+
+  const tests = [
+    ['Click, LED lights', '<span class="ok">Done.</span> Pi-AI and the game use it from now on.'],
+    ['LED is on while its button shows off', 'Wire is on NC: move it from the bottom screw to the top screw.'],
+    ['Click, LED never lights', 'LED is reversed: turn it round. Check the resistor rows.'],
+    ['No click at all', 'Check IN1 → pin 11, IN2 → pin 13, IN3 → pin 15, IN4 → pin 16, and JD-VCC → pin 2.'],
+    ['Blue or yellow clicks but stays dark', 'Check the K2 → K3 → K4 COM bridges: without them K3 and K4 have no 5 V to switch.'],
+    ['Relay clicks on but never off', 'The yellow jumper is still on, or VCC went to 5 V instead of pin 1.'],
+  ];
+  put('tests', tests.map(([s, d]) => `<tr><td data-l="You see"><b>${s}</b></td><td data-l="Do this">${d}</td></tr>`).join(''));
+}
+</script>
+</body>
+</html>

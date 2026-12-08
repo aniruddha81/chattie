@@ -18,6 +18,8 @@
   --code-bg: #f4f4f5;
   --red: #dc2626;
   --green: #16a34a;
+  --blue: #2563eb;
+  --yellow: #ca8a04;
   --amber: #d97706;
   --shadow: 0 8px 24px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.06);
   --avatar-s: 30%;
@@ -47,6 +49,8 @@
     --code-bg: #27272a;
     --red: #ef4444;
     --green: #22c55e;
+    --blue: #60a5fa;
+    --yellow: #facc15;
     --amber: #f59e0b;
     --shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
     --avatar-s: 20%;
@@ -234,6 +238,8 @@ a.btn { display: inline-flex; align-items: center; flex-shrink: 0; text-decorati
 .light-btn, .suggest-item { --c: var(--text-3); }
 .light-btn[data-light="red"], .suggest-item[data-light="red"], .light-dot[data-light="red"] { --c: var(--red); }
 .light-btn[data-light="green"], .suggest-item[data-light="green"], .light-dot[data-light="green"] { --c: var(--green); }
+.light-btn[data-light="blue"], .suggest-item[data-light="blue"], .light-dot[data-light="blue"] { --c: var(--blue); }
+.light-btn[data-light="yellow"], .suggest-item[data-light="yellow"], .light-dot[data-light="yellow"] { --c: var(--yellow); }
 
 .light-btn {
   display: flex;
@@ -464,7 +470,10 @@ a.btn { display: inline-flex; align-items: center; flex-shrink: 0; text-decorati
 
   .chat-header { padding: 0 8px; gap: 8px; }
   #current-room-id, .conn-text { display: none; }
-  .light-btn { padding: 0 10px; }
+  .light-btn { padding: 0 9px; }
+  /* four labels don't fit a phone header: show colour-ringed dots, keep the name for screen readers */
+  .light-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .light-btn .light-dot { width: 10px; height: 10px; border-color: var(--c); }
 
   .msg { padding-left: 12px; padding-right: 12px; }
   .msg.system { padding-left: 56px; }

@@ -13,6 +13,7 @@ import (
 	"chattie/internal/game"
 	"chattie/internal/hub"
 	"chattie/internal/lights"
+	"chattie/internal/model"
 	"chattie/internal/server"
 	"chattie/internal/store/sqlite"
 )
@@ -48,6 +49,7 @@ func main() {
 
 	lt := lights.New()
 	defer func() {
+		lt.StopRhythm()
 		for _, n := range lights.Names {
 			_ = lt.Set(n, false) // leave the relays off after stopping
 		}
@@ -55,11 +57,15 @@ func main() {
 
 	var bot *ai.Client
 	if cfg.LLMURL != "" {
-		bot = &ai.Client{URL: cfg.LLMURL, Model: cfg.LLMModel, Lights: lights.Names}
+		bot = &ai.Client{URL: cfg.LLMURL, Model: cfg.LLMModel, Lights: lights.Names, Moods: lights.MoodNames()}
 	}
 
 	h := hub.New()
 	go h.Run()
+	// Every browser follows rhythm beats and game flashes (same message as api's lightsMsg).
+	lt.OnChange = func() {
+		h.Broadcast(&model.WSMessage{Type: "lights", RoomID: "lobby", SenderID: "system", Content: lt.Status(), SentAt: time.Now().Unix()})
+	}
 
 	g := game.New()
 	if bot != nil {

@@ -195,6 +195,10 @@ func (h *WSHandler) askAI(roomID, question string) {
 	if m := ai.ModeFor(question); m != "" {
 		h.setMode(roomID, m)
 	}
+	ruleMood := ai.MoodFor(question)
+	if ruleMood != "" {
+		h.playMood(roomID, ruleMood)
+	}
 	// One question at a time: the Pi's CPU runs the model, parallel requests would only queue there.
 	if !h.aiBusy.CompareAndSwap(false, true) {
 		h.note(roomID, "Pi-AI is busy answering. Try again in a moment.")
@@ -227,17 +231,31 @@ func (h *WSHandler) askAI(roomID, question string) {
 	}
 	h.hub.Broadcast(&model.WSMessage{Type: "message", RoomID: roomID, SenderID: BotID, Content: saved.Content, SentAt: saved.SentAt})
 
-	if len(a.Lights) > 0 {
+	// While a rhythm plays the model just echoes the blinking state; a real light request was a rule and already applied.
+	if len(a.Lights) > 0 && a.Mood == "" && !h.lights.Playing() {
 		h.switchLights(roomID, a.Lights, BotID)
 	}
 	if a.Mode != "" {
 		h.setMode(roomID, a.Mode)
+	}
+	if a.Mood != "" && a.Mood != ruleMood {
+		h.playMood(roomID, a.Mood)
+	}
+}
+
+// moodLength caps a rhythm: relays wear out with every click.
+const moodLength = 20 * time.Second
+
+func (h *WSHandler) playMood(roomID, mood string) {
+	if h.lights.Play(mood, moodLength) {
+		h.note(roomID, "Pi-AI is blinking a "+mood+" rhythm on the lights")
 	}
 }
 
 // switchLights flips the relays, then tells every client (all are in the
 // lobby) the new state and posts a note in the room the request came from.
 func (h *WSHandler) switchLights(roomID string, want map[string]bool, by string) {
+	h.lights.StopRhythm() // a real light change wins over a mood rhythm
 	var done []string
 	for _, n := range lights.Names {
 		on, ok := want[n]

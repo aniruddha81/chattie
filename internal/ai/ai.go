@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -21,12 +22,14 @@ type Client struct {
 	Model  string // ignored by llama-server, required by Ollama
 	Lights []string
 	Modes  []string // arena game modes Pi-AI may switch to; none = no game
+	Moods  []string // moods Pi-AI may play as a light rhythm; none = no moods
 }
 
 type Answer struct {
 	Reply  string
 	Lights map[string]bool // state each light should end up in (true = on)
 	Mode   string          // game mode to switch to, "" to keep the current one
+	Mood   string          // mood rhythm to play on the lights, "" for none
 }
 
 // Kept short on purpose: the Pi reads ~90 prompt tokens/s and llama-server
@@ -34,34 +37,47 @@ type Answer struct {
 const systemPrompt = `You are Pi-AI, a friendly assistant in a chat app, running offline on a Raspberry Pi 5.
 You control LEDs: %s. Each message starts with their state. Give each light's state after your reply: keep it unless the user wants a change.
 You also run the arena game. Its modes: %s. Set "mode" only if the user wants to change the game, else "keep".
+If the user says how they feel, set "mood" to the closest of: %s, and the lights blink to it. Else "none".
 Reply in one short sentence.`
 
 // examples are few-shot turns: a 1.7B model copies examples far more
-// reliably than it follows instructions. They assume the red/green LEDs.
+// reliably than it follows instructions. They assume the red/green/blue/yellow LEDs.
 // Obvious requests are handled by rules (RuleFor, ModeFor), so these cover the rest.
 var examples = []map[string]string{
-	{"role": "user", "content": "[lights: red=on green=on] it is too dark"},
-	{"role": "assistant", "content": `{"reply":"All lights are on for you.","red":"on","green":"on","mode":"keep"}`},
-	{"role": "user", "content": "[lights: red=off green=on] make it red"},
-	{"role": "assistant", "content": `{"reply":"Red it is!","red":"on","green":"off","mode":"keep"}`},
-	{"role": "user", "content": "[lights: red=on green=off] what is an operating system?"},
-	{"role": "assistant", "content": `{"reply":"Software that manages the hardware and runs your programs.","red":"on","green":"off","mode":"keep"}`},
-	{"role": "user", "content": "[lights: red=off green=off] make the game crazy"},
-	{"role": "assistant", "content": `{"reply":"Chaos mode is on, good luck out there!","red":"off","green":"off","mode":"chaos"}`},
+	{"role": "user", "content": "[lights: red=on green=on blue=off yellow=on] it is too dark"},
+	{"role": "assistant", "content": `{"reply":"All lights are on for you.","red":"on","green":"on","blue":"on","yellow":"on","mode":"keep","mood":"none"}`},
+	{"role": "user", "content": "[lights: red=off green=on blue=on yellow=off] make it red"},
+	{"role": "assistant", "content": `{"reply":"Red it is!","red":"on","green":"off","blue":"off","yellow":"off","mode":"keep","mood":"none"}`},
+	{"role": "user", "content": "[lights: red=on green=off blue=off yellow=on] what is an operating system?"},
+	{"role": "assistant", "content": `{"reply":"Software that manages the hardware and runs your programs.","red":"on","green":"off","blue":"off","yellow":"on","mode":"keep","mood":"none"}`},
+	{"role": "user", "content": "[lights: red=off green=on blue=off yellow=off] my brother broke my phone on purpose"},
+	{"role": "assistant", "content": `{"reply":"That is not fair at all, the lights are fuming with you.","red":"off","green":"on","blue":"off","yellow":"off","mode":"keep","mood":"angry"}`},
+	{"role": "user", "content": "[lights: red=off green=off blue=off yellow=off] make the game crazy"},
+	{"role": "assistant", "content": `{"reply":"Chaos mode is on, good luck out there!","red":"off","green":"off","blue":"off","yellow":"off","mode":"chaos","mood":"none"}`},
 }
 
 // rules override the model for the obvious requests, so the demo's key
 // commands work every time; the model still writes the reply and decides
-// everything else. First match wins. They assume the red/green LEDs.
-// shortcut: whole-word match, ignores negation ("not dark"); drop a rule if it misfires.
+// everything else. First match wins. They assume the red/green/blue/yellow LEDs.
+// Whole-word match; a negated phrase ("not dark") does not fire, see has.
+// shortcut: misses negation more than two words back; drop a rule if it misfires.
 var rules = []struct {
 	words []string
 	set   map[string]bool
 }{
-	{[]string{"stop", "danger", "warning", "emergency"}, map[string]bool{"red": true, "green": false}},
-	{[]string{"good night", "goodnight", "sleep", "bye", "goodbye"}, map[string]bool{"red": false, "green": false}},
-	{[]string{"go", "safe", "all clear"}, map[string]bool{"red": false, "green": true}},
-	{[]string{"dark", "darkness", "can't see", "cant see", "cannot see", "party", "lights on", "light up"}, map[string]bool{"red": true, "green": true}},
+	{[]string{"stop", "danger", "warning", "emergency"}, only("red")},
+	{[]string{"good night", "goodnight", "sleep", "bye", "goodbye"}, only()},
+	{[]string{"go", "safe", "all clear"}, only("green")},
+	{[]string{"dark", "darkness", "can't see", "cant see", "cannot see", "party", "lights on", "light up"}, only("red", "green", "blue", "yellow")},
+}
+
+// only turns the named lights on and every other light off.
+func only(on ...string) map[string]bool {
+	m := map[string]bool{"red": false, "green": false, "blue": false, "yellow": false}
+	for _, n := range on {
+		m[n] = true
+	}
+	return m
 }
 
 // modeRules work like rules, but only fire when the question is about the
@@ -80,6 +96,23 @@ var (
 	}
 )
 
+// moodRules: words that name a mood outright, so it plays without waiting for the model.
+var moodRules = []struct {
+	words []string
+	mood  string
+}{
+	{[]string{"happy", "glad", "joyful", "cheerful"}, "happy"},
+	{[]string{"excited", "hyped", "thrilled", "can't wait"}, "excited"},
+	{[]string{"in love", "love you", "crush"}, "love"},
+	{[]string{"calm", "relaxed", "peaceful", "chill"}, "calm"},
+	{[]string{"sad", "unhappy", "depressed", "crying", "heartbroken"}, "sad"},
+	{[]string{"lonely", "alone"}, "lonely"},
+	{[]string{"angry", "mad", "furious", "annoyed", "pissed", "hate", "punch"}, "angry"},
+	{[]string{"scared", "afraid", "nervous", "anxious", "terrified"}, "scared"},
+	{[]string{"sleepy", "tired", "exhausted"}, "sleepy"},
+	{[]string{"bored", "boring"}, "bored"},
+}
+
 // words lowercases a question to " word word ... " so phrases match on
 // whole words only ("go" does not match "goroutine").
 func words(question string) string {
@@ -94,11 +127,29 @@ func words(question string) string {
 	return " " + strings.Join(strings.Fields(b.String()), " ") + " "
 }
 
+// has reports whether a phrase appears with no negation in the two words
+// before it: "not happy" and "don't stop" leave the call to the model.
 func has(text string, phrases []string) bool {
 	for _, w := range phrases {
-		if strings.Contains(text, " "+w+" ") {
-			return true
+		for rest := text; ; {
+			i := strings.Index(rest, " "+w+" ")
+			if i < 0 {
+				break
+			}
+			before := strings.Fields(rest[:i])
+			if !slices.ContainsFunc(before[max(0, len(before)-2):], negation) {
+				return true
+			}
+			rest = rest[i+1:]
 		}
+	}
+	return false
+}
+
+func negation(word string) bool {
+	switch word {
+	case "not", "no", "never", "don't", "dont", "doesn't", "isn't", "isnt", "wasn't", "aren't", "ain't", "won't", "can't", "cannot", "hardly":
+		return true
 	}
 	return false
 }
@@ -129,6 +180,17 @@ func ModeFor(question string) string {
 	return ""
 }
 
+// MoodFor returns the mood a question names, or "".
+func MoodFor(question string) string {
+	text := words(question)
+	for _, r := range moodRules {
+		if has(text, r.words) {
+			return r.mood
+		}
+	}
+	return ""
+}
+
 // Ask sends one question with the current light status, e.g. "red=on green=off".
 // The answer streams in; onReply (may be nil) gets the reply text so far
 // each time it grows, so the chat can show it while the model is writing.
@@ -150,6 +212,13 @@ func (c *Client) Ask(ctx context.Context, question, status string, onReply func(
 		required += `,"mode"`
 		modes = strings.Join(c.Modes, ", ")
 	}
+	moods := "none"
+	if len(c.Moods) > 0 {
+		enum, _ := json.Marshal(append([]string{"none"}, c.Moods...))
+		props += `,"mood":{"type":"string","enum":` + string(enum) + `}`
+		required += `,"mood"`
+		moods = strings.Join(c.Moods, ", ")
+	}
 	schema := json.RawMessage(`{"type":"object","properties":{` + props + `},"required":[` + required + `]}`)
 	body := map[string]any{
 		"model":       c.Model,
@@ -160,7 +229,7 @@ func (c *Client) Ask(ctx context.Context, question, status string, onReply func(
 			"json_schema": map[string]any{"name": "answer", "schema": schema},
 		},
 		"messages": append(append([]map[string]string{
-			{"role": "system", "content": fmt.Sprintf(systemPrompt, strings.Join(c.Lights, ", "), modes)},
+			{"role": "system", "content": fmt.Sprintf(systemPrompt, strings.Join(c.Lights, ", "), modes, moods)},
 		}, examples...), map[string]string{"role": "user", "content": "[lights: " + status + "] " + question}),
 	}
 
@@ -197,6 +266,12 @@ func (c *Client) Ask(ctx context.Context, question, status string, onReply func(
 	}
 	if m := ModeFor(question); m != "" {
 		a.Mode = m
+	}
+	if m := raw["mood"]; m != "" && m != "none" {
+		a.Mood = m
+	}
+	if m := MoodFor(question); m != "" {
+		a.Mood = m
 	}
 	return a, nil
 }
