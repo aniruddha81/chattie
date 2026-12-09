@@ -204,8 +204,9 @@ func deleteGroupRoom(st repo.Store, h *hub.Hub, roomID, userID string) (int, str
 	if err := st.DeleteRoom(roomID); err != nil {
 		return http.StatusInternalServerError, "delete failed"
 	}
-	h.RemoveRoom(roomID)
+	// Tell the members before dropping them: Broadcast only reaches current members.
 	h.Broadcast(&model.WSMessage{Type: "system", RoomID: roomID, Content: "room_deleted"})
+	h.RemoveRoom(roomID)
 	return http.StatusOK, "deleted"
 }
 
