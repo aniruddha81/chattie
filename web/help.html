@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Guide · Chattie</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2318181b'/%3E%3Cpath d='M9 10h14v9h-8l-6 4z' fill='white'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+  <style>
+    html, body { height: auto; overflow: auto; }
+    body { font-size: 15px; line-height: 1.6; }
+    .page { max-width: 720px; margin: 0 auto; padding: 24px 20px 64px; }
+    .top { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+    .top h1 { font-size: 20px; margin-right: auto; }
+    h2 { font-size: 16px; margin: 32px 0 8px; }
+    dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 20px; }
+    dt { font-weight: 600; }
+    dd { color: var(--text-2); }
+    code { font-family: var(--mono); font-size: 0.9em; background: var(--code-bg); padding: 1px 6px; border-radius: 4px; }
+    @media (max-width: 520px) { dl { grid-template-columns: 1fr; gap: 0; } dd { margin-bottom: 10px; } }
+  </style>
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <h1>Guide</h1>
+    <a class="btn" href="/">Back to chat</a>
+  </header>
+
+  <h2>Light commands</h2>
+  <dl>
+    <dt><code>/red</code></dt><dd>Turn the red light on or off.</dd>
+    <dt><code>/green</code></dt><dd>Turn the green light on or off.</dd>
+    <dt><code>/blue</code></dt><dd>Turn the blue light on or off.</dd>
+    <dt><code>/yellow</code></dt><dd>Turn the yellow light on or off.</dd>
+    <dt><code>/all</code></dt><dd>All lights off if any is on, otherwise all on.</dd>
+    <dt><code>/red on</code>, <code>/all off</code></dt><dd>Set a light on or off directly.</dd>
+  </dl>
+
+  <h2>Ask Pi-AI</h2>
+  <dl>
+    <dt><code>@ai</code> + anything</dt><dd>Ask a question or tell it what to do with the lights.</dd>
+    <dt>stop, danger</dt><dd>Red light only.</dd>
+    <dt>go, safe</dt><dd>Green light only.</dd>
+    <dt>dark, party</dt><dd>All lights on.</dd>
+    <dt>good night, bye</dt><dd>All lights off.</dd>
+  </dl>
+
+  <h2>Mood blinking (say how you feel)</h2>
+  <dl>
+    <dt>happy</dt><dd>Lights chase one after another.</dd>
+    <dt>excited</dt><dd>Fast flashing pairs, then all flash.</dd>
+    <dt>love</dt><dd>Red heartbeat.</dd>
+    <dt>calm</dt><dd>Green and blue breathe slowly.</dd>
+    <dt>sad</dt><dd>Slow blue pulse.</dd>
+    <dt>lonely</dt><dd>Short blue blink, long pause.</dd>
+    <dt>angry</dt><dd>Red and yellow alarm.</dd>
+    <dt>scared</dt><dd>Jumpy random flashes.</dd>
+    <dt>sleepy</dt><dd>Slow yellow blink.</dd>
+    <dt>bored</dt><dd>Yellow and blue take turns.</dd>
+  </dl>
+
+  <h2>Game modes (say "game" + the mode)</h2>
+  <dl>
+    <dt>normal</dt><dd>The standard game.</dd>
+    <dt>speed</dt><dd>Everyone moves and shoots faster.</dd>
+    <dt>shotguns</dt><dd>Shotguns only, endless ammo.</dd>
+    <dt>one shot</dt><dd>One hit knocks a player out.</dd>
+    <dt>chaos</dt><dd>Fast, rapid fire, double damage.</dd>
+  </dl>
+</div>
+</body>
+</html>
